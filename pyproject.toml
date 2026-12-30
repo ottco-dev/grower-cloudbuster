@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "grower-cloudbuster"
+version = "0.1.0"
+description = "Grow-Geräte verschiedener Hersteller ohne Cloud steuern, per Bluetooth am PC oder über einen ESP32"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["aiohttp>=3.11", "yarl>=1.12", "bleak>=3.1,<4", "bleak-esphome>=4.1,<5", "habluetooth>=10,<11", "ac-infinity-ble==1.0.0", "cryptography>=44", "zeroconf>=0.152,<2"]
+
+[project.scripts]
+grower-cloudbuster = "cloudbuster.__main__:main"
+
+[tool.setuptools]
+packages = ["cloudbuster", "cloudbuster.drivers"]
+package-data = { cloudbuster = ["web/**/*"] }
