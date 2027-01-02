@@ -24,7 +24,7 @@ command -v sudo >/dev/null 2>&1 || die "Es fehlt sudo."
 [ "$(getconf LONG_BIT)" = 64 ] || die "Das System hat nur 32 Bit. Bitte die SD-Karte mit Raspberry Pi OS (64-bit) neu beschreiben."
 USER_NAME=$(id -un)
 HOME_DIR=$(getent passwd "$USER_NAME" | cut -d: -f6)
-DATA=$HOME_DIR/.grower-cloudbuster
+DATA=$HOME_DIR/.config/.grower-cloudbuster
 case "$DIR$HOME_DIR" in *[!A-Za-z0-9/._-]*) die "Der Ordnername darf keine Leerzeichen, Umlaute oder Sonderzeichen haben: $DIR" ;; esac
 for d in "$DIR" "$HOME_DIR"; do
   [ -w "$d" ] || die "In $d darf $USER_NAME nicht schreiben."
@@ -102,6 +102,11 @@ if [ -n "$UV" ]; then
 else
   .venv/bin/python -m pip --version >/dev/null 2>&1 || "$py" -m venv --clear .venv
   .venv/bin/python -m pip install -q --disable-pip-version-check --prefer-binary -e . || die "Die Bausteine ließen sich nicht einrichten. Hat der Pi Internet?"
+fi
+# Vor dem Umzug den Dienst anhalten. Im Dienst selbst ist das Heimverzeichnis schreibgeschützt.
+if [ -d "$HOME_DIR/.grower-cloudbuster" ] && [ ! -e "$DATA" ]; then
+  if [ -f "$UNIT" ]; then sudo systemctl stop "$NAME.service"; fi
+  .venv/bin/python -c 'from cloudbuster.store import default_folder; default_folder()'
 fi
 mkdir -p "$DATA"
 chmod 700 "$DATA"

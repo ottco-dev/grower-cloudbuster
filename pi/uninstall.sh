@@ -18,7 +18,7 @@ if [ -e "$UNIT" ]; then
 else
   echo "Es war kein Dienst eingerichtet."
 fi
-DATA=$(getent passwd "$owner" | cut -d: -f6)/.grower-cloudbuster
+DATA=$(getent passwd "$owner" | cut -d: -f6)/.config/.grower-cloudbuster
 if [ -d "$DATA" ]; then echo "Einstellungen und Verlauf bleiben in:  $DATA"; fi
 echo "Das Programm bleibt in:                $DIR"
 echo "Beide Ordner kannst du löschen, wenn du sie nicht mehr brauchst."

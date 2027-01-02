@@ -64,7 +64,7 @@ Code vergessen? Das Skript aus Schritt 3 noch einmal starten, es zeigt ihn wiede
 Für Spider Farmer gehört die `keys.json` (siehe [README](../README.md)) auf den Pi, dann neu starten:
 
 ```sh
-scp keys.json grow@zelt.local:.grower-cloudbuster/
+scp keys.json grow@zelt.local:.config/.grower-cloudbuster/
 ssh -t grow@zelt.local sudo systemctl restart grower-cloudbuster
 ```
 
@@ -112,4 +112,4 @@ Dann Schritt 2 und 3 mit der neuen Fassung wiederholen. Einstellungen, Verlauf u
 sh grower-cloudbuster/pi/uninstall.sh
 ```
 
-Das entfernt nur den Dienst. Einstellungen und Verlauf bleiben in `~/.grower-cloudbuster`, das Programm in seinem Ordner. Beides kannst du danach löschen.
+Das entfernt nur den Dienst. Einstellungen und Verlauf bleiben in `~/.config/.grower-cloudbuster`, das Programm in seinem Ordner. Beides kannst du danach löschen.

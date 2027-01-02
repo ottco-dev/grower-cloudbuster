@@ -50,7 +50,9 @@ Am Ende stehen Adresse und Zugangscode da. Ausführlich in [docs/raspberry-pi.md
 
 ## Konto bei AC Infinity oder Vivosun
 
-Freiwillig und nur nötig, wenn das Gerät kein Bluetooth anbietet. E-Mail und Passwort liegen in `~/.grower-cloudbuster/config.json`, nur für den eigenen Benutzer lesbar, aber nicht verschlüsselt. Sie gehen nur an den jeweiligen Hersteller. Wer die Oberfläche über das Heimnetz öffnet, schickt das Passwort unverschlüsselt an das Programm, sicherer ist die Einrichtung am selben Rechner. Konto entfernen löscht die Zugangsdaten.
+Beim ersten Start nach dem Update zieht der bisherige Ordner `~/.grower-cloudbuster` mit Einstellungen, Schlüsseln und Verlauf nach `~/.config/.grower-cloudbuster` um. Existiert das Ziel schon, verwendet Cloudbuster es und lässt den alten Ordner unverändert. Mit `--data` bleibt der eigene Pfad erhalten. Auf dem Raspberry Pi bitte für das Update erneut `sh pi/install.sh` ausführen.
+
+Freiwillig und nur nötig, wenn das Gerät kein Bluetooth anbietet. E-Mail und Passwort liegen in `~/.config/.grower-cloudbuster/config.json`, nur für den eigenen Benutzer lesbar, aber nicht verschlüsselt. Sie gehen nur an den jeweiligen Hersteller. Wer die Oberfläche über das Heimnetz öffnet, schickt das Passwort unverschlüsselt an das Programm, sicherer ist die Einrichtung am selben Rechner. Konto entfernen löscht die Zugangsdaten.
 
 Vivosun nimmt nur Anfragen an, die so verpackt sind wie die der eigenen App. Das Programm bildet diese Verpackung nach, einen geheimen Schlüssel enthält es nicht. Vivosun sieht das nicht vor und kann es jederzeit abstellen. Geschaltet wird nur im Handbetrieb des Geräts, und ein Befehl gilt erst, wenn das Gerät ihn bestätigt.
 
@@ -62,7 +64,7 @@ Wichtig: Die Standard-Firmware hat keinen Schlüssel. Jeder im selben WLAN könn
 
 ## keys.json für Spider Farmer
 
-Die Leisten verschlüsseln Bluetooth mit einem Schlüssel je Modell. Er wird hier nicht mitgeliefert. Ablage in `~/.grower-cloudbuster/keys.json`:
+Die Leisten verschlüsseln Bluetooth mit einem Schlüssel je Modell. Er wird hier nicht mitgeliefert. Ablage in `~/.config/.grower-cloudbuster/keys.json`:
 
 ```json
 {"ggs": {"1003": ["Schlüssel, 16 Zeichen", "IV, 16 Zeichen"]}}

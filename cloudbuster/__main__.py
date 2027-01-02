@@ -14,7 +14,7 @@ from aiohttp import web
 from . import __version__
 from .hub import Hub
 from .server import build
-from .store import Store
+from .store import Store, default_folder
 
 
 def my_address() -> str:
@@ -30,13 +30,13 @@ def main() -> None:
     p = argparse.ArgumentParser(prog="grower-cloudbuster", description="Grow-Geräte ohne Cloud steuern")
     p.add_argument("--port", type=int, default=4200)
     p.add_argument("--lan", action="store_true", help="auch für Handy und andere Geräte im Heimnetz öffnen (mit Zugangscode)")
-    p.add_argument("--data", type=Path, default=Path.home() / ".grower-cloudbuster", help="Ordner für Einstellungen und Verlauf")
+    p.add_argument("--data", type=Path, help="Ordner für Einstellungen und Verlauf")
     p.add_argument("--no-browser", action="store_true")
     p.add_argument("--verbose", action="store_true")
     p.add_argument("--version", action="version", version=__version__)
     a = p.parse_args()
     logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING, format="%(asctime)s %(name)s %(message)s")
-    store = Store(a.data)
+    store = Store(a.data or default_folder())
     if not store.config["code"]:
         store.config["code"] = secrets.token_hex(5)
         store.save()

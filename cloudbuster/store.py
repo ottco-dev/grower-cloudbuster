@@ -11,6 +11,16 @@ KEEP_DAYS = 120
 EMPTY = {"setup": False, "radio": {"mode": "off", "proxies": []}, "accounts": [], "devices": [], "rules": [], "armed": False, "engine": {}, "code": ""}
 
 
+def default_folder() -> Path:
+    home = Path.home()
+    old = home / ".grower-cloudbuster"
+    target = home / ".config" / old.name
+    if not target.exists() and not target.is_symlink() and old.is_dir():
+        target.parent.mkdir(mode=0o700, exist_ok=True)
+        old.rename(target)
+    return target
+
+
 class Store:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
