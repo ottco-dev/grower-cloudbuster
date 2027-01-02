@@ -66,6 +66,8 @@ class Hub:
 
     def open_account(self, conf: dict) -> None:
         self.accounts[conf["id"]] = a = ACCOUNTS[conf.get("brand", "acinfinity")](conf, self.changed)
+        if conf.get("brand") == "vivosun":
+            a.client.bind(conf, self.store)
         a.start()
 
     async def forever(self, job, pause: float) -> None:
@@ -265,6 +267,8 @@ class Hub:
             raise ValueError("Für diese Marke gibt es keinen Weg über das Konto")
         conf = {"id": secrets.token_hex(4), "brand": brand, "email": email, "password": password}
         trial = ACCOUNTS[brand](conf, lambda: None)
+        if brand == "vivosun":
+            trial.client.bind(conf, self.store)
         async with self.setup:
             try:
                 await trial.poll()                          # erst gespeichert, wenn die Anmeldung klappt
@@ -280,7 +284,6 @@ class Hub:
             account = self.accounts[conf["id"]]
             account.controllers = trial.controllers         # sofort zeigen, die erste eigene Abfrage läuft schon
             if brand == "vivosun":
-                account.client.token = trial.client.token
                 account.listed = trial.listed
             for d in self.c["devices"]:
                 if d.get("account") == conf["id"]:

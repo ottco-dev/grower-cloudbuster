@@ -59,24 +59,38 @@ class VivosunTest(Base):
         self.assertNotIn(CAM, json.dumps(self.hub.account_views()))
 
     async def test_rate_limit(self):
-        with mock.patch.object(vs, "cooldowns", {}):
-            a, _ = await self.ready()
-            account = self.hub.accounts[a]
-            self.fake.limited = True
-            account.wake.set()
-            await self.until(lambda: account.error)
-            self.assertIn("Pause", account.error)
-            self.assertTrue(account.client.token)
-            self.assertGreater(vs.cooldowns[EMAIL] - time.monotonic(), 110)
-            with self.assertRaises(vs.RateLimited):
-                await vs.Client(EMAIL, PASSWORD).login()
-            with self.assertRaises(vs.RateLimited):
-                await account.client.live()
-            self.fake.limited = False
-            vs.cooldowns.clear()
-            account.wake.set()
-            await self.until(lambda: not account.error)
-            self.assertEqual(self.fake.logins, 1)
+        a, _ = await self.ready()
+        account = self.hub.accounts[a]
+        self.fake.limited = True
+        account.wake.set()
+        await self.until(lambda: account.error)
+        self.assertIn("Pause", account.error)
+        self.assertTrue(account.client.token)
+        saved = json.loads(self.store.file.read_text())
+        self.assertGreater(saved["vivosun_limits"][account.client.limit_key] - time.time(), 110)
+        again = vs.Client(EMAIL, PASSWORD)
+        again.bind({}, mock.Mock(config=saved))
+        with self.assertRaises(vs.RateLimited):
+            await again.login()
+        with self.assertRaises(vs.RateLimited):
+            await account.client.live()
+        self.fake.limited = False
+        account.client.cooldowns[account.client.limit_key] = time.time() - 1
+        account.wake.set()
+        await self.until(lambda: not account.error)
+        self.assertEqual(self.fake.logins, 1)
+
+    async def test_restart_reuses_session(self):
+        a, _ = await self.ready()
+        await self.hub.accounts[a].stop()
+        saved = json.loads(self.store.file.read_text())
+        conf = saved["accounts"][0]
+        again = vs.Account(conf, lambda: None)
+        again.client.bind(conf, mock.Mock(config=saved))
+        self.addAsyncCleanup(again.stop)
+        await again.poll()
+        self.assertIn(HUB, again.controllers)
+        self.assertEqual(self.fake.logins, 1)
 
     async def test_write_only_mode_and_level(self):
         _, i = await self.ready()

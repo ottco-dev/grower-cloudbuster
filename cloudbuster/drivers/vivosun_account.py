@@ -172,10 +172,6 @@ class RateLimited(ConnectionError):
     pass
 
 
-# Auch ein erneuter Einrichtungsversuch muss die Pause einhalten.
-cooldowns: dict[str, float] = {}
-
-
 def retry_delay(value: str) -> float:
     if value.isascii() and value.isdigit() and len(value) <= 10:
         return max(1, int(value))
@@ -189,17 +185,43 @@ class Client:
     """Eine Sitzung. Fehlertexte sind eigene, damit nie Zugangsdaten hineinrutschen."""
 
     def __init__(self, email: str, password: str) -> None:
-        self.email, self.password, self.token, self.web = email, password, None, None
+        self.email, self.password, self.web = email, password, None
+        self.conf = {}
+        self.cooldowns = {}
+        self.save = lambda: None
+        self.limit_key = hashlib.sha256(email.casefold().encode()).hexdigest()
+
+    def bind(self, conf, store) -> None:
+        self.conf = conf
+        self.save = store.save
+        # Eine Sperre gilt auch für neue Einrichtungsversuche ohne gespeichertes Konto.
+        self.cooldowns = store.config.setdefault("vivosun_limits", {})
+
+    @property
+    def token(self):
+        return self.conf.get("session")
+
+    @token.setter
+    def token(self, value):
+        if self.token == value:
+            return
+        if value is None:
+            self.conf.pop("session", None)
+        else:
+            self.conf["session"] = value
+        self.save()
 
     def check_limit(self, delay: float = 0) -> None:
-        key = self.email.casefold()
-        now = time.monotonic()
+        key = self.limit_key
+        now = time.time()
         if delay:
-            cooldowns[key] = max(cooldowns.get(key, 0), now + delay)
-        remaining = cooldowns.get(key, 0) - now
+            self.cooldowns[key] = max(self.cooldowns.get(key, 0), now + delay)
+            self.save()
+        remaining = self.cooldowns.get(key, 0) - now
         if remaining > 0:
             raise RateLimited(f"Vivosun begrenzt die Anfragen. Pause für ca. {max(1, round(remaining / 60))} Min.")
-        cooldowns.pop(key, None)
+        if self.cooldowns.pop(key, None) is not None:
+            self.save()
 
     async def fetch(self, method: str, url: str, **kw) -> tuple[int, dict]:
         self.check_limit()
@@ -221,7 +243,8 @@ class Client:
         return status, body
 
     async def ask(self, path: str, body: dict | None = None, plain: bool = False) -> dict:
-        headers, data = {**APP, **(self.token or {})}, None
+        session = self.token
+        headers, data = {**APP, **(session or {})}, None
         if body is not None:
             data = json.dumps(body, separators=(",", ":")).encode()
             headers["Content-Type"] = "application/json"
@@ -230,6 +253,8 @@ class Client:
                 headers.update(extra)
         status, answer = await self.fetch("GET" if body is None else "POST", HOST + path, headers=headers, data=data)
         if status in (401, 403) or answer.get("success") is False and any(w in str(answer.get("message")).lower() for w in LOGIN_WORDS):
+            if session is not self.token:
+                raise ConnectionError("Vivosun-Sitzung wurde inzwischen erneuert")
             raise NeedLogin("Vivosun hat die Anmeldung abgelehnt")
         if status != 200 or answer.get("success") is not True:
             raise ConnectionError("Vivosun hat die Anfrage abgelehnt")
