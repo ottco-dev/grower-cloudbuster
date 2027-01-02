@@ -41,6 +41,8 @@ def main() -> None:
         store.config["code"] = secrets.token_hex(5)
         store.save()
     print(f"Grower-Cloudbuster {__version__}\n  Hier am Rechner:  http://localhost:{a.port}")
+    if not a.lan:
+        print(f"  Zugangscode für Fernzugriff: {store.config['code']}")
     if a.lan:
         print(f"  Im Heimnetz:      http://{my_address()}:{a.port}\n  Zugangscode:      {store.config['code']}")
     print("  Beenden:          Strg + C", flush=True)

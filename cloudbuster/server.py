@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 
 from .hub import Hub
+from .tailscale import configure
 
 WEB = Path(__file__).parent / "web"
 FIRMWARE = "https://firmware.esphome.io/bluetooth-proxy/esp32-generic/"
@@ -34,11 +35,15 @@ def build(hub: Hub) -> web.Application:
     fails: list[float] = []
     sums: dict[str, str] = {}
 
-    def allowed(req: web.Request) -> bool:
+    tail_lock = asyncio.Lock()
+
+    def direct(req: web.Request) -> bool:
         """Offen nur, wenn wirklich jemand am selben Rechner sitzt. Über LAN oder Weiterleitung gilt der Code."""
-        direct = req.remote in LOCAL and host(req.host) in LOCAL and not any(h in req.headers for h in ("X-Forwarded-For", "Forwarded", "X-Forwarded-Host"))
+        return req.remote in LOCAL and host(req.host) in LOCAL and not any(h in req.headers for h in ("X-Forwarded-For", "Forwarded", "X-Forwarded-Host"))
+
+    def allowed(req: web.Request) -> bool:
         code = hub.c["code"]
-        return direct or bool(code) and hmac.compare_digest(req.cookies.get("cloudbuster", "").encode(), code.encode())
+        return direct(req) or bool(code) and hmac.compare_digest(req.cookies.get("cloudbuster", "").encode(), code.encode())
 
     def same_origin(req: web.Request) -> bool:
         origin = req.headers.get("Origin")
@@ -95,6 +100,13 @@ def build(hub: Hub) -> web.Application:
             body = json.loads(await req.text()) if req.content_type == "application/json" else None
             if not isinstance(body, dict):
                 raise ValueError("Ungültige Anfrage")
+            if body.get("kind") == "tailscale":
+                if not direct(req):
+                    raise PermissionError("Tailscale nur direkt am Host über localhost einrichten")
+                async with tail_lock:
+                    port = req.transport.get_extra_info("sockname")[1]
+                    result = await configure(hub.store, port, body.get("action"))
+                return web.json_response({"ok": True, "result": result})
             return web.json_response({"ok": True, "result": await hub.command(body)})
         except json.JSONDecodeError:
             return web.json_response({"error": "Ungültige Anfrage"}, status=400)

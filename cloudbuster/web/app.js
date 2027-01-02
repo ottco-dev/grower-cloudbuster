@@ -68,7 +68,7 @@ function deviceCard(d) {
 }
 function devices() {
   if (!s.devices.length) return [h("h1", {}, "Noch keine Geräte"), btn("Einrichtung starten", () => startWizard(), { class: "primary" })];
-  return [split(h("h1", {}, "Geräte"), btn("Gerät hinzufügen", () => startWizard(s.radio.mode === "off" ? 0 : 2))), h("div", { class: "grid" }, s.devices.map(deviceCard)), chart && chartCard()];
+  return [split(h("h1", {}, "Geräte"), btn("Gerät hinzufügen", () => startWizard())), h("div", { class: "grid" }, s.devices.map(deviceCard)), chart && chartCard()];
 }
 
 // ── Verlauf ───────────────────────────────────────────────────
@@ -145,10 +145,24 @@ function editor() {
 }
 
 // ── Einstellungen ─────────────────────────────────────────────
+let tail = null;
+function tailscaleCard() {
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const run = (action) => work("Prüfe Tailscale …", async () => {
+    tail = await cmd("tailscale", { action });
+  });
+  return card(h("h2", {}, "Tailscale"),
+    small("Privater HTTPS-Zugriff über den Cloudbuster-Rechner. Tailscale muss dort installiert und verbunden sein."),
+    local ? row(btn(busy || "Status prüfen", () => run("status"), { disabled: !!busy }),
+      tail && (tail.active ? [h("a", { href: tail.url, target: "_blank", rel: "noopener" }, tail.url),
+        btn("Freigabe beenden", () => confirm("Cloudbuster auf Port 9443 im Tailnet abschalten?") && run("disable"), { disabled: !!busy })]
+        : btn("Im Tailnet freigeben", () => confirm("Dashboard dauerhaft per Tailscale Serve auf HTTPS-Port 9443 freigeben? Erlaubte Tailnet-Geräte können sich mit dem Zugangscode aus dem Terminal anmelden. Die Freigabe bleibt nach Programmende bestehen.") && run("enable"), { disabled: !!busy, class: "primary" })))
+    : small("Zum Einrichten am Host über localhost öffnen. Auf einem Pi ist auch ein SSH-Tunnel möglich."));
+}
 function settings() {
   const rad = s.radio;
   const rename = async (id, old, out) => { const n = prompt("Neuer Name", old); if (n && n !== old) await cmd("rename", { id, name: n, output: out }); };
-  return [h("h1", {}, "Einstellungen"),
+  return [h("h1", {}, "Einstellungen"), tailscaleCard(),
     h("div", { class: "grid" }, s.devices.map((d) => card(split(h("h2", {}, d.name), statusTag(d)), small(`${d.brand} · ${d.model}`), small("Stand: " + d.proof),
       Object.keys(d.outputs).length > 0 && split(h("div", { class: "grow" }, "Schalten freigeben", h("br"), small("Für Handbedienung und Regeln")), h("button", { id: "w-" + d.id, type: "button", role: "switch", class: "switch", "aria-label": `Schalten freigeben für ${d.name}`, "aria-checked": String(d.writes), onclick: () => (d.writes || confirm(`${d.name}: Schalten freigeben?`)) && cmd("writes", { id: d.id, on: !d.writes }) })),
       Object.keys(d.outputs).length > 0 && h("details", {}, h("summary", {}, "Ausgänge benennen"), h("div", { class: "list" }, Object.entries(d.outputs).map(([k, o]) => split(o.name, btn("Umbenennen", () => rename(d.id, o.name, k), { class: "quiet" }))))),
@@ -164,21 +178,45 @@ function settings() {
 const STEPS = ["Weg", "Verbinden", "Geräte", "Freigeben"];
 function startWizard(step = 0, way = s.radio.mode === "off" ? null : s.radio.mode) { wiz = { step, way }; accForm = { email: "", password: "" }; edit = null; note(""); draw(true); }
 function wizard() {
-  const body = [wayStep, { esp: espStep, pi: piStep, account: accountStep }[wiz.way] ?? pcStep, wiz.way === "account" ? accountDevices : deviceStep, freeStep][wiz.step]();
+  const body = [wayStep, { esp: espStep, pi: piStep, account: accountStep, lan: lanStep }[wiz.way] ?? pcStep, wiz.way === "account" ? accountDevices : wiz.way === "lan" ? lanDevice : deviceStep, freeStep][wiz.step]();
   return [h("ol", { class: "steps" }, STEPS.map((t, i) => h("li", { "aria-current": i === wiz.step ? "step" : null }, `${i + 1} ${t}`))), ...body,
     row(wiz.step > 0 && btn("Zurück", () => { wiz.step--; draw(true); }), (s.setup || s.devices.length > 0) && btn("Einrichtung verlassen", finish, { class: "quiet" }))];
 }
 async function finish() { accForm = { email: "", password: "" }; await cmd("done"); wiz = null; view = "devices"; draw(true); }
 function wayStep() {
   const go = (way) => () => { wiz = { step: 1, way }; accForm = { email: "", password: "" }; draw(true); };
-  return [h("h1", {}, "Wie erreichst du dein Zelt?"), h("p", {}, "Dein Handy und die Hersteller-Apps brauchst du nicht mehr. Die Steuerung läuft per Bluetooth, hier bei dir."),
+  return [h("h1", {}, "Wie erreichst du dein Zelt?"), h("p", {}, "Govee und andere Bluetooth-Geräte erreichst du direkt oder über einen ESP32. Für WLAN-Geräte wähle das Heimnetz."),
     h("div", { class: "grid" },
       btn([h("b", {}, "Bluetooth am PC"), h("span", {}, "Dieser Rechner steht nah am Zelt, etwa bis zehn Meter, und bleibt an. Nichts zu kaufen.")], go("pc"), { class: "choice" }),
-      btn([h("b", {}, "Über einen ESP32"), h("span", {}, "Der Rechner steht woanders. Ein kleines Funkmodul beim Zelt reicht Bluetooth über dein WLAN weiter.")], go("esp"), { class: "choice" }),
+      btn([h("b", {}, "Über einen ESP32"), h("span", {}, "Der Rechner steht woanders. Ein kleines Funkmodul beim Zelt reicht Bluetooth über WLAN oder LAN weiter.")], go("esp"), { class: "choice" }),
+      btn([h("b", {}, "Shelly oder Tasmota"), h("span", {}, "Direkt im Heimnetz über die IP-Adresse. Ohne Herstellerkonto.")], go("lan"), { class: "choice" }),
       btn([h("b", {}, "Raspberry Pi am Zelt"), h("span", {}, "Der Pi hat Bluetooth und lässt dieses Programm selbst laufen. Dein PC darf aus sein.")], go("pi"), { class: "choice" }),
       btn([h("b", {}, "Erst mal ansehen"), h("span", {}, "Ein erfundenes Zelt zum Ausprobieren, ganz ohne Gerät.")], async () => { if (s.devices.some((d) => d.driver === "demo") || await cmd("add", { driver: "demo" })) finish(); }, { class: "choice" })),
     card(h("h2", {}, "Freiwillig: über dein Konto beim Hersteller"), h("p", { class: "dim" }, "Läuft über die Cloud des Herstellers und braucht Internet. Bluetooth ist der bessere Weg. Für den Vivosun GrowHub gibt es bisher nur diesen, bei AC Infinity ist er für Controller mit WLAN, die per Bluetooth nicht erreichbar sind."),
       row(Object.entries(CLOUDS).map(([brand, name]) => btn(`${name} verbinden`, () => { wiz = { step: s.accounts.some((a) => a.brand === brand && !a.error) ? 2 : 1, way: "account", brand }; draw(true); }))))];
+}
+function lanStep() {
+  const add = (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.target));
+    work("Prüfe Gerät …", async () => {
+      const result = await cmd("add", data);
+      if (result) { wiz.device = result.id; wiz.step = 2; }
+    });
+  };
+  return [h("h1", {}, "Gerät im Heimnetz"), card(
+    h("form", { class: "stack", onsubmit: add },
+      h("label", { class: "stack" }, "Firmware", h("select", { name: "driver", onchange: e => wiz.driver = e.target.value, value: wiz.driver || "shelly" },
+        h("option", { value: "shelly" }, "Shelly"), h("option", { value: "tasmota" }, "Tasmota"))),
+      h("label", { class: "stack" }, "Lokale IPv4-Adresse", h("input", { name: "address", required: true, placeholder: "192.168.1.42", value: wiz.ip || "", oninput: e => wiz.ip = e.target.value })),
+      small("Nur Geräte ohne HTTP-Passwort. Bestehenden Passwortschutz bitte beibehalten. Die IP findest du im Router."),
+      row(h("button", { class: "primary", disabled: !!busy }, busy || "Prüfen und hinzufügen"))))];
+}
+function lanDevice() {
+  const d = s.devices.find(d => d.id === wiz.device);
+  return [h("h1", {}, "Gerät hinzugefügt"), d ? card(split(h("h2", {}, d.name), statusTag(d)),
+    d.error || (d.status === "verbunden" ? Object.keys(d.outputs).length + " Relais · " + Object.keys(d.sensors).length + " Messwerte" : "Warte auf Gerätestatus …")) : small("Verbinde …"),
+    row(btn("Weiter", () => { wiz.step = 3; draw(true); }, { class: "primary", disabled: d?.status !== "verbunden" }))];
 }
 function piStep() {
   return [h("h1", {}, "Raspberry Pi einrichten"),
@@ -216,8 +254,10 @@ function espStep() {
   if (serial && !customElements.get("esp-web-install-button")) import("/vendor/esp-web-tools/install-button.js").catch(() => note("Das Bespiel-Werkzeug konnte nicht geladen werden."));
   const connect = (address, key) => work("Wird verbunden …", async () => { if (await cmd("radio", { mode: "esp", address, key })) { wiz.step = 2; espForm = { address: "", key: "" }; } });
   return [h("h1", {}, "ESP32 einrichten"),
-    card(h("h2", {}, "Was du brauchst"), h("ul", { style: "margin:0;padding-left:20px" }, h("li", {}, "Ein ESP32-Entwicklungsboard. Es gehen ESP32, S3, C3 und C6. Ein ESP8266 geht nicht, er hat kein Bluetooth."), h("li", {}, "Ein USB-Kabel, das auch Daten überträgt. Reine Ladekabel sind der häufigste Fehler."), h("li", {}, "Ein USB-Netzteil für den Platz am Zelt."))),
-    card(h("h2", {}, "1. Bespielen"), serial ? [h("ol", { class: "how" }, h("li", {}, "ESP32 per USB an diesen Rechner stecken."), h("li", {}, "Auf den Knopf drücken und den Anschluss wählen. Er heißt meist CP210x, CH340, USB Serial oder USB JTAG."), h("li", {}, "„Install“ wählen und warten. Das dauert ein paar Minuten, das Kabel dabei stecken lassen."), h("li", {}, "Danach im selben Fenster WLAN-Name und Passwort eintragen. Das Passwort geht direkt auf den ESP32 und wird hier nicht gespeichert. Es muss ein 2,4-GHz-WLAN sein.")), row(flash)]
+    card(h("h2", {}, "WT32-ETH01 mit Netzwerkkabel"), small("Dieses Board per USB-UART mit dem LAN-Profil einrichten. In secrets.yaml den api_key hinterlegen. Den WLAN-Installer überspringen und direkt bei Schritt 2 verbinden."),
+      h("a", { href: "/profiles/grow-wt32.yaml", download: "grow-wt32.yaml" }, "ESPHome-Profil herunterladen")),
+    card(h("h2", {}, "Für WLAN-Boards"), h("ul", { style: "margin:0;padding-left:20px" }, h("li", {}, "Ein ESP32-Entwicklungsboard. Es gehen ESP32, S3, C3 und C6. Ein ESP8266 geht nicht, er hat kein Bluetooth."), h("li", {}, "Ein USB-Kabel, das auch Daten überträgt. Reine Ladekabel sind der häufigste Fehler."), h("li", {}, "Ein USB-Netzteil für den Platz am Zelt."))),
+    card(h("h2", {}, "1. WLAN-Board bespielen"), serial ? [h("ol", { class: "how" }, h("li", {}, "ESP32 per USB an diesen Rechner stecken."), h("li", {}, "Auf den Knopf drücken und den Anschluss wählen. Er heißt meist CP210x, CH340, USB Serial oder USB JTAG."), h("li", {}, "„Install“ wählen und warten. Das dauert ein paar Minuten, das Kabel dabei stecken lassen."), h("li", {}, "Danach im selben Fenster WLAN-Name und Passwort eintragen. Das Passwort geht direkt auf den ESP32 und wird hier nicht gespeichert. Es muss ein 2,4-GHz-WLAN sein.")), row(flash)]
         : h("p", {}, "Dieser Browser kann keine USB-Geräte bespielen. Öffne ", h("code", {}, "http://localhost:" + location.port), " direkt an dem Rechner in Chrome oder Edge."),
       h("details", {}, h("summary", {}, "Es klappt nicht"), h("ul", { style: "padding-left:20px" }, h("li", {}, "Kein Anschluss in der Liste: anderes Kabel probieren. Danach den Treiber CP210x (Silicon Labs) oder CH340 (WCH) installieren."), h("li", {}, "„Failed to connect“: den Knopf BOOT am Board gedrückt halten, neu starten und loslassen, sobald es losgeht."), h("li", {}, "Linux: Dein Benutzer muss in der Gruppe ", h("code", {}, "dialout"), " sein, danach neu anmelden."))),
       small("Es wird die offizielle Firmware „Bluetooth Proxy“ von ESPHome aufgespielt.")),
@@ -237,8 +277,10 @@ function deviceStep() {
 }
 function freeStep() {
   const can = s.devices.filter((d) => Object.keys(d.outputs).length);
+  const pending = s.devices.filter(d => !Object.keys(d.outputs).length);
   return [h("h1", {}, "Was darf geschaltet werden?"), h("p", {}, "Ohne Freigabe wird nur gelesen. Du kannst das später jederzeit ändern."),
-    can.length ? card(h("div", { class: "list" }, can.map((d) => split(h("div", { class: "grow" }, h("b", {}, d.name), h("br"), small(d.proof)), h("button", { id: "f-" + d.id, type: "button", role: "switch", class: "switch", "aria-label": `Schalten freigeben für ${d.name}`, "aria-checked": String(d.writes), onclick: () => cmd("writes", { id: d.id, on: !d.writes }) }))))) : h("p", { class: "dim" }, "Sobald ein Gerät verbunden ist und Ausgänge hat, erscheint es hier."),
+    can.length ? card(h("div", { class: "list" }, can.map((d) => split(h("div", { class: "grow" }, h("b", {}, d.name), h("br"), small(d.proof)), h("button", { id: "f-" + d.id, type: "button", role: "switch", class: "switch", "aria-label": `Schalten freigeben für ${d.name}`, "aria-checked": String(d.writes), onclick: () => cmd("writes", { id: d.id, on: !d.writes }) }))))) : null,
+    pending.map(d => card(split(h("b", {}, d.name), statusTag(d)), small(d.error || (d.driver === "govee" ? "Govee liefert nur Messwerte." : "Noch keine schaltbaren Ausgänge erkannt.")))) ,
     row(btn("Fertig", finish, { class: "primary" }))];
 }
 

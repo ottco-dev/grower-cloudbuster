@@ -244,7 +244,7 @@ class OthersTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(recognize("Kopfhörer", {76: b"\x01"}))
         self.assertIsNone(recognize("", {}))
         self.assertIsNotNone(recognize("GrowHub E42A", {})["blocked"])
-        self.assertEqual(len(DRIVERS), 7)
+        self.assertEqual(set(DRIVERS), {"ggs", "dimbox", "acinfinity", "acinfinity_account", "vivosun", "vivosun_account", "govee", "shelly", "tasmota", "demo"})
 
 
 if __name__ == "__main__":

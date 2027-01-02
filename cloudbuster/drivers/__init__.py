@@ -6,11 +6,13 @@ from .base import METRICS, Driver
 from .demo import Demo
 from .dimbox import Dimbox
 from .ggs import Ggs
+from .govee import Govee
+from .network import Shelly, Tasmota
 from .vivosun import Vivosun
 from .vivosun_account import Account as VivosunCloud
 from .vivosun_account import VivosunAccount
 
-DRIVERS: dict[str, type[Driver]] = {d.id: d for d in (Ggs, Dimbox, AcInfinity, AcInfinityAccount, Vivosun, VivosunAccount, Demo)}
+DRIVERS: dict[str, type[Driver]] = {d.id: d for d in (Ggs, Dimbox, AcInfinity, AcInfinityAccount, Vivosun, VivosunAccount, Govee, Shelly, Tasmota, Demo)}
 ACCOUNTS = {"acinfinity": AcInfinityCloud, "vivosun": VivosunCloud}
 
 

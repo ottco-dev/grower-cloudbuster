@@ -10,6 +10,7 @@ from datetime import datetime
 from . import __version__
 from .drivers import ACCOUNTS, DRIVERS, METRICS, recognize
 from .drivers.ggs import load_keys
+from .drivers.network import local_ip
 from .radio import Radio, esp_search, esp_test
 from .rules import Engine, parse_rule
 from .store import Store
@@ -231,6 +232,12 @@ class Hub:
     async def do_add(self, m):
         if m.get("driver") == "demo":
             found, address = {"driver": "demo", "model": "Demo-Zelt", "hw": "demo"}, "demo"
+        elif m.get("driver") in ("shelly", "tasmota"):
+            address = local_ip(m.get("address"))
+            try:
+                found, _ = await DRIVERS[m["driver"]].probe(address)
+            except (TypeError, AttributeError, KeyError):
+                raise ValueError("Unbekanntes Antwortformat des Geräts") from None
         elif m.get("account"):
             address = str(m.get("address"))
             a = self.accounts.get(str(m["account"]))

@@ -8,6 +8,7 @@ import time
 from ..radio import explain
 
 METRICS = {   # Schlüssel: (Name, Einheit, Nachkommastellen, Abstand für Regeln)
+    "power": ("Leistung", "W", 1, 2), "battery": ("Batterie", "%", 0, 2),
     "temp": ("Temperatur", "°C", 1, 0.5), "hum": ("Luftfeuchte", "%", 0, 3), "vpd": ("VPD", "kPa", 2, 0.1),
     "ppfd": ("PPFD", "µmol/m²/s", 0, 20), "co2": ("CO₂", "ppm", 0, 50), "soil": ("Bodenfeuchte", "%", 1, 2),
     "soilTemp": ("Bodentemperatur", "°C", 1, 0.5), "ec": ("EC", "mS/cm", 2, 0.05), "temp2": ("Temperatur Fühler 2", "°C", 1, 0.5), "hum2": ("Luftfeuchte Fühler 2", "%", 0, 3),

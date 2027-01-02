@@ -1,9 +1,9 @@
 # Grower-Cloudbuster
 
-Steuert Grow-Geräte verschiedener Hersteller in einer Oberfläche. Per Bluetooth, zu Hause, ohne Konto und ohne Cloud. Für AC-Infinity-Controller mit WLAN und den Vivosun GrowHub gibt es zusätzlich den freiwilligen Weg über das eigene Konto.
+Steuert Grow-Geräte verschiedener Hersteller in einer Oberfläche. Per Bluetooth oder im Heimnetz, zu Hause, ohne Konto und ohne Cloud. Für AC-Infinity-Controller mit WLAN und den Vivosun GrowHub gibt es zusätzlich den freiwilligen Weg über das eigene Konto.
 
 - **Einrichtungs-Assistent** im Browser: Weg wählen, Geräte finden, Schalten freigeben
-- **Drei Wege:** Bluetooth am PC, ein Raspberry Pi am Zelt, auf dem alles läuft, oder ein ESP32, der Bluetooth über WLAN weiterreicht. Das Bespielen geht direkt im Assistenten
+- **Bluetooth:** Bluetooth am PC, ein Raspberry Pi am Zelt, auf dem alles läuft, oder ein ESP32, der Bluetooth über WLAN oder LAN weiterreicht. Für den WT32-ETH01 gibt es ein separates Profil
 - **Regeln über Marken hinweg:** Uhrzeit, Messwert, Intervall, anderer Ausgang. Mit Probelauf, Höchstlaufzeit und Rampe fürs Licht
 - **Verlauf** aller Messwerte, 120 Tage
 
@@ -13,6 +13,9 @@ Stand 0.1.0, früher Test. Regeln laufen nur, solange das Programm läuft.
 
 | Marke | Gerät | Umfang | Stand |
 |---|---|---|---|
+| Shelly | Gen1-Relais und RPC-Switch | Schalten, Leistung in Watt sofern verfügbar | simuliert |
+| Tasmota | POWER und nummerierte POWER-Kanäle | Schalten, Leistung, Temperatur in °C und Feuchte je nach Sensor | simuliert |
+| Govee | H5075 und H5072 mit passendem BLE-Telegramm | Temperatur, Feuchte, VPD, Batterie | Beispieltelegramme |
 | Spider Farmer | GGS Leisten AC5, AC10 | Dosen, Lichtkanäle, Fühler | Protokoll an einer AC10 (Firmware 3.14) bestätigt: Lesen. Schalten in Prüfung. Braucht `keys.json`, siehe unten |
 | Mars Hydro | Dimmer MH-DIMBOX | Licht 0 bis 100 % | Protokoll am Gerät bestätigt: Lesen und Dimmen |
 | AC Infinity | Controller, die [ac-infinity-ble](https://github.com/hunterjm/ac-infinity-ble) kennt (67, 69, 69 Pro, 69 Pro+, AI+ und weitere) | Ports 0 bis 10, Klima | nur mit nachgebauten Daten getestet |
@@ -56,7 +59,22 @@ Freiwillig und nur nötig, wenn das Gerät kein Bluetooth anbietet. E-Mail, Pass
 
 Vivosun nimmt nur Anfragen an, die so verpackt sind wie die der eigenen App. Das Programm bildet diese Verpackung nach, einen geheimen Schlüssel enthält es nicht. Vivosun sieht das nicht vor und kann es jederzeit abstellen. Geschaltet wird nur im Handbetrieb des Geräts, und ein Befehl gilt erst, wenn das Gerät ihn bestätigt.
 
+## Shelly und Tasmota
+
+Unter „Gerät hinzufügen“ → „Shelly oder Tasmota“ die lokale IPv4 eintragen. Im Router am besten reservieren. Cloudbuster prüft die Gerätekennung vor dem Schalten und fragt den Zustand anschließend erneut ab. Die Freigabe ist anfangs aus. Nur HTTP auf Port 80 im vertrauenswürdigen Heimnetz ohne Gerätepasswort wird unterstützt. Vorhandenen Passwortschutz beibehalten.
+
+## Tailscale
+
+Am Host über localhost unter Einstellungen → Tailscale den Status prüfen. Die Tailscale-CLI braucht eine aktive Verbindung, MagicDNS, HTTPS und die Berechtigung für [Serve](https://tailscale.com/docs/reference/tailscale-cli/serve). Auf einem Pi ist die lokale Ansicht auch über einen SSH-Tunnel erreichbar, etwa mit `ssh -L 4210:127.0.0.1:4200 grow@zelt.local` und danach `http://localhost:4210`.
+
+Nach Bestätigung leitet Serve HTTPS-Port 9443 im Tailnet zum lokalen Cloudbuster-Port weiter. Auf dem Handy die angezeigte Adresse öffnen und den Zugangscode aus dem Terminal verwenden. Die Freigabe bleibt nach Programmende aktiv. Vor Portwechsel, anderweitiger Portnutzung oder Deinstallation in den Einstellungen beenden. Fremde Dienste auf 9443 blockieren die Einrichtung.
+
 ## ESP32
+
+Govee über die Bluetooth-Suche direkt oder über einen Proxy hinzufügen. Die Sensoren senden nur Messwerte.
+
+Für den WT32-ETH01 den [HTML-Bauplan](docs/Grow-Gateway-Bauplan.html) und das [LAN-Profil](cloudbuster/web/profiles/grow-wt32.yaml) verwenden. Der WLAN-Installer ist dafür ungeeignet. In secrets.yaml einen eigenen api_key mit 32 zufälligen Bytes in Base64 eintragen. ESPHome 2026.12.3 hat das Profil validiert. Erstinstallation über USB-UART, anschließend per LAN und API-Schlüssel im Assistenten verbinden.
+
 
 Es gehen ESP32, S3, C3 und C6, kein ESP8266. Der Assistent spielt die offizielle Firmware [ESPHome Bluetooth Proxy](https://github.com/esphome/bluetooth-proxies) auf und prüft ihre Prüfsumme. Dafür braucht es Chrome oder Edge am selben Rechner. Das WLAN-Passwort geht direkt auf den ESP32.
 
