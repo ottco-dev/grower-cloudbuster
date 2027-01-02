@@ -1,6 +1,7 @@
 ![Grower-Cloudbuster – Digitale Unabhängigkeit für deinen Grow](docs/cloudbuster-banner.svg)
 
 <p align="center">
+  <a href="docs/wiki/Home.md">Wiki</a> ·
   <a href="#start">Installation</a> ·
   <a href="#geräte">Geräte</a> ·
   <a href="#grow-gateway">Board-Pläne</a> ·
