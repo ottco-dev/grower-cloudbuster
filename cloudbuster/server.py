@@ -100,6 +100,8 @@ def build(hub: Hub) -> web.Application:
             body = json.loads(await req.text()) if req.content_type == "application/json" else None
             if not isinstance(body, dict):
                 raise ValueError("Ungültige Anfrage")
+            if str(body.get("kind")).replace(".", "_") in ("discord", "restore", "backup", "update") and not direct(req):
+                raise PermissionError("Nur direkt am Host über localhost verfügbar")
             if body.get("kind") == "tailscale":
                 if not direct(req):
                     raise PermissionError("Tailscale nur direkt am Host über localhost einrichten")

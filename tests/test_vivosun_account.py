@@ -58,6 +58,14 @@ class VivosunTest(Base):
         self.assertEqual((self.fake.connects, self.fake.logins, self.fake.desired), (1, 1, []))
         self.assertNotIn(CAM, json.dumps(self.hub.account_views()))
 
+    async def test_rejected_subscription(self):
+        self.fake.reject = True
+        a = (await self.cmd("account.add", brand="vivosun", email=EMAIL, password=PASSWORD))["id"]
+        i = (await self.cmd("add", account=a, address=HUB))["id"]
+        await self.until(lambda: "abgelehnt" in (self.view(i).get("switch_hint") or ""))
+        self.assertEqual(self.fake.asked, [])
+        self.assertTrue(self.hub.accounts[a].view()["live"])
+
     async def test_rate_limit(self):
         a, _ = await self.ready()
         account = self.hub.accounts[a]
@@ -65,6 +73,8 @@ class VivosunTest(Base):
         account.wake.set()
         await self.until(lambda: account.error)
         self.assertIn("Pause", account.error)
+        self.assertGreater(account.view()["pause"], 110)
+        self.assertEqual(account.view()["http"]["status"], 429)
         self.assertTrue(account.client.token)
         saved = json.loads(self.store.file.read_text())
         self.assertGreater(saved["vivosun_limits"][account.client.limit_key] - time.time(), 110)

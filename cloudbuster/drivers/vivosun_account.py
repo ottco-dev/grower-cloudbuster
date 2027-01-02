@@ -6,6 +6,7 @@ Abläufe nach lientry/homeassistant-vivosun-growhub, Zuordnung der Werte nach Gr
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import copy
 import hashlib
 import hmac
@@ -186,6 +187,8 @@ class Client:
 
     def __init__(self, email: str, password: str) -> None:
         self.email, self.password, self.web = email, password, None
+        self.calls = deque()
+        self.last_http = None
         self.conf = {}
         self.cooldowns = {}
         self.save = lambda: None
@@ -225,10 +228,14 @@ class Client:
 
     async def fetch(self, method: str, url: str, **kw) -> tuple[int, dict]:
         self.check_limit()
+        self.calls.append(time.monotonic())
+        self.last_http = {"path": "Cognito" if url == COGNITO else url.removeprefix(HOST), "status": None}
+        call = self.last_http
         if not self.web:
             self.web = ClientSession(timeout=ClientTimeout(total=15))
         try:
             async with self.web.request(method, url, allow_redirects=False, **kw) as r:
+                call["status"] = r.status
                 retry = r.headers.get("Retry-After", "")
                 if r.status == 429:
                     self.check_limit(retry_delay(retry))
@@ -355,10 +362,19 @@ class Account(base.Account):
         self.listed, self.ws, self.number, self.live_task, self.live_error = 0.0, None, 0, None, None
         self.asked: tuple | None = None
         self.mute: set[str] = set()                     # Zustandsabfrage hat hier die Verbindung gekostet
+        self.sub_errors = {}
         self.writing = asyncio.Lock()
 
     def about(self, c: dict) -> dict:
         return {"name": c["devName"][:40], "model": model(c["thing"]), "online": c["online"]}
+
+    def view(self):
+        client = self.client
+        while client.calls and client.calls[0] < time.monotonic() - 3600:
+            client.calls.popleft()
+        return {**super().view(), "live": bool(self.ws), "live_error": self.live_error,
+                "session_saved": bool(client.token), "calls": len(client.calls), "http": client.last_http,
+                "pause": max(0, int(client.cooldowns.get(client.limit_key, 0) - time.time() + .99))}
 
     def pace(self) -> float:
         return POLL
@@ -434,6 +450,8 @@ class Account(base.Account):
         except (ClientError, TimeoutError):
             raise ConnectionError("Die Verbindung zum Schalten kommt nicht zustande") from None
         buffer, subscribed, told = bytearray(), set(), {}
+        awaiting, confirmed = {}, set()
+        self.sub_errors.clear()
         heard = pinged = time.monotonic()
         async with ws:
             await ws.send_bytes(packet(0x10, word("MQTT") + b"\x04\x02\x00\x3c" + word(f"cloudbuster-{uuid4().hex[:16]}")))
@@ -455,8 +473,13 @@ class Account(base.Account):
                             self.ws, self.live_error = ws, None
                         elif kind >> 4 == 3:
                             await self.take(ws, kind, body)
-                        elif kind >> 4 == 9 and 0x80 in body[2:]:
-                            log.warning("Vivosun meldet nicht alle Änderungen eines Geräts")
+                        elif kind >> 4 == 9 and body[:2] in awaiting:
+                            device, _ = awaiting.pop(body[:2])
+                            if body[2:3] in (bytes([0]), bytes([1])):
+                                confirmed.add(device)
+                            else:
+                                self.sub_errors[device] = "Vivosun hat das Abonnement für den Gerätezustand abgelehnt."
+                                self.changed()
                 if now - heard > 90 or not self.ws and now - pinged > 15:
                     raise ConnectionError("Vivosun antwortet nicht mehr")
                 if not self.ws:
@@ -464,13 +487,17 @@ class Account(base.Account):
                 if now - pinged > 30:
                     await ws.send_bytes(packet(0xC0))
                     pinged = now
+                if any(now - since > 15 for _, since in awaiting.values()):
+                    raise ConnectionError("Vivosun bestätigt das MQTT-Abonnement nicht")
                 for i in sorted(self.wanted & set(self.controllers)):
                     c = self.controllers[i]
                     if i not in subscribed:
                         subscribed.add(i)
                         t = f"$aws/things/{c['thing']}/shadow/"
-                        await ws.send_bytes(packet(0x82, self.next() + b"".join(word(x) + b"\x01" for x in (t + "get/accepted", t + "update/accepted", t + "update/documents", c["prefix"] + "/channel/app"))))
-                    if now - told.get(i, -SHADOW_EVERY) >= SHADOW_EVERY and await self.query(i):
+                        packet_id = self.next()
+                        awaiting[packet_id] = (i, now)
+                        await ws.send_bytes(packet(0x82, packet_id + b"".join(word(x) + b"\x01" for x in (t + "get/accepted", t + "update/accepted", t + "update/documents", c["prefix"] + "/channel/app"))))
+                    if i in confirmed and now - told.get(i, -SHADOW_EVERY) >= SHADOW_EVERY and await self.query(i):
                         told[i] = now
 
     def next(self) -> bytes:
@@ -576,6 +603,28 @@ class VivosunAccount(Driver):
     @classmethod
     def match(cls, name, maker):
         return None                     # wird nicht über Bluetooth gefunden
+
+    def view(self):
+        result = super().view()
+        a, i = self.account, self.conf["hw"]
+        if not a:
+            return result
+        if a.live_error or a.error:
+            hint = a.live_error or a.error
+        elif i in a.sub_errors:
+            hint = a.sub_errors[i]
+        elif i in a.mute and i not in a.shadow:
+            hint = "Vivosun trennt bei der Zustandsabfrage. Warte auf eine Meldung vom Gerät."
+        elif not a.ws:
+            hint = "Verbindung zum Schalten wird aufgebaut."
+        elif i not in a.shadow:
+            hint = "MQTT verbunden. Warte auf den Gerätezustand."
+        elif not self.outputs:
+            hint = "Zustand empfangen, aber keine unterstützten Ausgänge erkannt."
+        else:
+            hint = None
+        result["switch_hint"] = hint
+        return result
 
     async def set(self, key, value, force=False):
         o, i = self.outputs.get(key), self.conf["hw"]

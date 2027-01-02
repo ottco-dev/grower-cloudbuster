@@ -61,6 +61,7 @@ function output(d, [key, o]) {
 function deviceCard(d) {
   const outs = Object.entries(d.outputs);
   return card(split(h("h2", {}, d.name), statusTag(d)), small(d.brand, " · ", d.model, d.driver.endsWith("_account") ? " · über die Cloud" : "", d.driver === "demo" ? " · alle Werte erfunden" : ""),
+    d.switch_hint && !d.error && small(d.switch_hint),
     d.error && d.status !== "verbunden" && h("p", { class: "dim" }, d.error),
     h("div", { class: "values" }, Object.entries(d.sensors).map(([k, v]) => h("button", { type: "button", title: "Verlauf zeigen", onclick: () => openChart(d.id + "/" + k) }, small(s.metrics[k][0]), h("b", {}, fmt(k, v))))),
     outs.map((x) => output(d, x)),
@@ -145,6 +146,62 @@ function editor() {
 }
 
 // ── Einstellungen ─────────────────────────────────────────────
+let updateResult, selectedBackup;
+const localHost = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const remaining = seconds => [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
+function exportReport() {
+  const report = {
+    version: s.version, radio: s.radio.mode, proxies: s.radio.online, radioError: !!s.radio.error,
+    accounts: s.accounts.map(a => ({ brand: a.brand, ready: a.ready, error: !!a.error, live: a.live, liveError: !!a.live_error,
+      calls: a.calls, http: a.http, pause: a.pause })),
+    devices: s.devices.map(d => ({ driver: d.driver, status: ["verbunden", "getrennt", "sucht", "veraltet"].includes(d.status) ? d.status : "unbekannt", sensors: Object.keys(d.sensors).length,
+      outputs: Object.keys(d.outputs).length, age: d.age, error: !!d.error, switchingIssue: !!d.switch_hint })),
+  };
+  const link = h("a", { download: "cloudbuster-diagnose.json", href: URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" })) });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+}
+function diagnosis() {
+  const online = s.devices.filter(d => d.status === "verbunden").length;
+  return [split(h("h1", {}, "Diagnose"), btn("Bericht speichern", exportReport)),
+    small("Der JSON-Bericht enthält Verbindungsdaten und Zähler ohne Namen, Adressen, Protokolltexte oder Zugangsdaten."),
+    h("div", { class: "grid" }, card(split(h("h2", {}, "Geräte"), tag(online + " / " + s.devices.length + " verbunden", online === s.devices.length ? "ok" : "warn")),
+      s.devices.map(d => h("div", {}, split(h("b", {}, d.name), statusTag(d)),
+        small(d.error || d.switch_hint || Object.keys(d.sensors).length + " Messwerte · " + Object.keys(d.outputs).length + " Ausgänge"))),
+      !s.devices.length && small("Noch keine Geräte eingerichtet.")),
+      card(h("h2", {}, "Bluetooth"), small(({off:"Ausgeschaltet", pc:"Am Rechner", esp:s.radio.online + " ESP32 online"})[s.radio.mode]), s.radio.error && h("p", {}, s.radio.error)),
+      s.accounts.map(a => card(split(h("h2", {}, a.title), tag(a.error ? "Fehler" : a.ready ? "bereit" : "wartet", a.error ? "bad" : a.ready ? "ok" : "warn")),
+        small(a.name), a.error && h("p", {}, a.error), a.brand === "vivosun" && [
+          split("Sitzung", a.session_saved ? "gespeichert" : "fehlt"),
+          split("MQTT", a.live ? "verbunden" : a.live_error ? "getrennt" : "wartet"),
+          a.live_error && a.live_error !== a.error && small(a.live_error),
+          split("HTTP · letzte 60 min", String(a.calls)), small("Seit Verbindungsstart, inklusive AWS."),
+          a.http && small(a.http.path + " · " + (a.http.status ?? "ohne Antwort")),
+          a.pause > 0 && split("Sperrzeit", tag(remaining(a.pause), "bad"))]))),
+    card(split(h("h2", {}, "Cloudbuster " + s.version), localHost && btn(busy || "Auf GitHub prüfen", () => work("Prüfe …", async () => { updateResult = await cmd("update"); }), { disabled: !!busy })),
+      updateResult ? row("Version auf main: " + updateResult.version, updateResult.new ? h("a", { href: "https://github.com/ottco-dev/grower-cloudbuster", target: "_blank", rel: "noopener" }, "Update ansehen") : "Keine neuere Version") : small("Prüfung nur auf Klick am Host. Es wird nichts installiert."))];
+}
+function maintenance() {
+  if (!localHost) return small("Sicherungen und Discord direkt am Host über localhost einrichten.");
+  const save = e => {
+    e.preventDefault();
+    const url = new FormData(e.target).get("url");
+    if (confirm("Bei jedem Regelalarm den Regelnamen an diesen Discord-Kanal senden? Das gilt auch im Probelauf. Die Webhook-URL wird unverschlüsselt in config.json gespeichert.")) {
+      work("Speichere …", () => cmd("discord", { url }));
+    }
+  };
+  return h("div", { class: "grid" },
+    card(h("h2", {}, "Sicherungen"), small("Die letzten zehn Stände von Regeln und Namen. Änderungen werden automatisch gesichert. Zum Wiederherstellen müssen dieselben Geräte eingerichtet und die Regeln im Probelauf sein."),
+      row(btn("Jetzt sichern", () => cmd("backup")), small(s.backups.length + " / 10")),
+      s.backups.length > 0 && row(h("select", { id: "backup-file", "aria-label": "Sicherung", value: s.backups.includes(selectedBackup) ? selectedBackup : s.backups[0], onchange: e => selectedBackup = e.target.value },
+        s.backups.map(file => h("option", { value: file }, new Date(Number(file.slice(9,-5)) / 1e6).toLocaleString("de-DE")))),
+        btn("Wiederherstellen", () => confirm("Regeln und Namen mit der Sicherung ersetzen?") && cmd("restore", { file: $("backup-file").value }), { disabled: s.armed }))),
+    card(split(h("h2", {}, "Discord"), tag(s.discord ? "aktiv" : "aus", s.discord ? "ok" : "")),
+      small("Nur Regelalarme mit Regelnamen. Auch im Probelauf."),
+      s.discord ? btn("Webhook entfernen", () => confirm("Discord-Alarme beenden und Webhook lokal löschen?") && cmd("discord", { remove: true }))
+        : h("form", { class: "stack", onsubmit: save }, h("label", { class: "stack" }, "Webhook-URL", h("input", { type: "password", required: true, name: "url", autocomplete: "off", placeholder: "https://discord.com/api/webhooks/…" })), row(h("button", { disabled: !!busy }, "Alarme aktivieren")))));
+}
+
 let tail = null;
 function tailscaleCard() {
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
@@ -162,7 +219,7 @@ function tailscaleCard() {
 function settings() {
   const rad = s.radio;
   const rename = async (id, old, out) => { const n = prompt("Neuer Name", old); if (n && n !== old) await cmd("rename", { id, name: n, output: out }); };
-  return [h("h1", {}, "Einstellungen"), tailscaleCard(),
+  return [h("h1", {}, "Einstellungen"), maintenance(), tailscaleCard(),
     h("div", { class: "grid" }, s.devices.map((d) => card(split(h("h2", {}, d.name), statusTag(d)), small(`${d.brand} · ${d.model}`), small("Stand: " + d.proof),
       Object.keys(d.outputs).length > 0 && split(h("div", { class: "grow" }, "Schalten freigeben", h("br"), small("Für Handbedienung und Regeln")), h("button", { id: "w-" + d.id, type: "button", role: "switch", class: "switch", "aria-label": `Schalten freigeben für ${d.name}`, "aria-checked": String(d.writes), onclick: () => (d.writes || confirm(`${d.name}: Schalten freigeben?`)) && cmd("writes", { id: d.id, on: !d.writes }) })),
       Object.keys(d.outputs).length > 0 && h("details", {}, h("summary", {}, "Ausgänge benennen"), h("div", { class: "list" }, Object.entries(d.outputs).map(([k, o]) => split(o.name, btn("Umbenennen", () => rename(d.id, o.name, k), { class: "quiet" }))))),
@@ -170,7 +227,7 @@ function settings() {
     card(split(h("h2", {}, "Verbindung"), tag(rad.error ? "Problem" : { off: "aus", pc: "Bluetooth am PC", esp: `${rad.online} von ${rad.proxies.length} ESP32 online` }[rad.mode], rad.error ? "bad" : rad.mode === "off" ? "" : "ok")), rad.error && h("p", {}, rad.error),
       rad.mode === "esp" && h("div", { class: "list" }, rad.proxies.map((p) => split(`${p.name} (${p.address})`, btn("Entfernen", () => confirm("Diesen ESP32 entfernen?") && cmd("radio.forget", { address: p.address }), { class: "quiet" })))), row(btn("Verbindung ändern", () => startWizard(0)))),
     s.accounts.map((a) => card(split(h("h2", {}, a.title + ", Konto"), tag(a.error ? "Problem" : a.ready ? "verbunden" : "meldet sich an", a.error ? "bad" : a.ready ? "ok" : "warn")), small(a.name + " · über die Cloud des Herstellers"), a.error && h("p", {}, a.error),
-      row(btn(a.error ? "Neu anmelden" : "Gerät hinzufügen", () => { startWizard(a.error ? 1 : 2, "account"); wiz.brand = a.brand; draw(true); }), btn("Konto entfernen", () => confirm("Konto entfernen? Die Zugangsdaten und die Geräte aus diesem Konto werden hier gelöscht.") && cmd("account.remove", { id: a.id }), { class: "quiet" })))),
+      row(a.pause > 0 ? tag("Pause " + remaining(a.pause), "warn") : btn(a.error ? "Neu anmelden" : "Gerät hinzufügen", () => { startWizard(a.error ? 1 : 2, "account"); wiz.brand = a.brand; draw(true); }), btn("Konto entfernen", () => confirm("Konto entfernen? Die Zugangsdaten und die Geräte aus diesem Konto werden hier gelöscht.") && cmd("account.remove", { id: a.id }), { class: "quiet" })))),
     card(h("h2", {}, "Protokoll"), h("div", { class: "list" }, s.events.length ? s.events.slice(0, 40).map((e) => h("div", {}, small(new Date(e.t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }), "  "), e.kind === "error" || e.kind === "alarm" ? tag(e.kind === "error" ? "Fehler" : "Alarm", "bad") : "", " ", e.msg)) : small("Noch nichts passiert.")))];
 }
 
@@ -280,7 +337,7 @@ function freeStep() {
   const pending = s.devices.filter(d => !Object.keys(d.outputs).length);
   return [h("h1", {}, "Was darf geschaltet werden?"), h("p", {}, "Ohne Freigabe wird nur gelesen. Du kannst das später jederzeit ändern."),
     can.length ? card(h("div", { class: "list" }, can.map((d) => split(h("div", { class: "grow" }, h("b", {}, d.name), h("br"), small(d.proof)), h("button", { id: "f-" + d.id, type: "button", role: "switch", class: "switch", "aria-label": `Schalten freigeben für ${d.name}`, "aria-checked": String(d.writes), onclick: () => cmd("writes", { id: d.id, on: !d.writes }) }))))) : null,
-    pending.map(d => card(split(h("b", {}, d.name), statusTag(d)), small(d.error || (d.driver === "govee" ? "Govee liefert nur Messwerte." : "Noch keine schaltbaren Ausgänge erkannt.")))) ,
+    pending.map(d => card(split(h("b", {}, d.name), statusTag(d)), small(d.error || d.switch_hint || (d.driver === "govee" ? "Govee liefert nur Messwerte." : "Noch keine schaltbaren Ausgänge erkannt.")))) ,
     row(btn("Fertig", finish, { class: "primary" }))];
 }
 
@@ -292,9 +349,9 @@ function draw(force) {
   if (!force && (typing || edit || key === shown || (wiz?.step === 1 && wiz.way === "esp"))) return;
   shown = key;
   const open = [...document.querySelectorAll("#main details[open]>summary")].map((x) => x.textContent), id = a?.id;
-  const tabs = [["devices", "Geräte"], ["rules", "Regeln"], ["settings", "Einstellungen"]];
+  const tabs = [["devices", "Geräte"], ["rules", "Regeln"], ["diagnosis", "Diagnose"], ["settings", "Einstellungen"]];
   $("head").replaceChildren(h("div", { class: "brand" }, "Grower-", h("em", {}, "Cloudbuster")), wiz ? "" : h("nav", {}, tabs.map(([k, t]) => btn(t, () => { view = k; edit = null; note(""); draw(true); }, { class: view === k ? "sel" : "", "aria-current": view === k ? "page" : null }))));
-  $("main").replaceChildren(...(wiz ? wizard() : { devices, rules, settings }[view]()).flat(9).filter(Boolean));
+  $("main").replaceChildren(...(wiz ? wizard() : { devices, rules, diagnosis, settings }[view]()).flat(9).filter(Boolean));
   for (const d of document.querySelectorAll("#main details>summary")) if (open.includes(d.textContent)) d.parentElement.open = true;
   if (id) $(id)?.focus({ preventScroll: true });
 }

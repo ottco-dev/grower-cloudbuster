@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import json
 import secrets
 import time
 from datetime import datetime
 
-from . import __version__
+from . import __version__, services
 from .drivers import ACCOUNTS, DRIVERS, METRICS, recognize
 from .drivers.ggs import load_keys
 from .drivers.network import local_ip
@@ -36,6 +37,8 @@ class Hub:
         self.tasks: list = []
         self.working: dict = {}
         self.setup = asyncio.Lock()
+        self.alerts = asyncio.Queue(maxsize=30)
+        self.alert_generation = 0
 
     async def start(self) -> None:
         load_keys(self.store.folder / "keys.json")
@@ -43,7 +46,7 @@ class Hub:
             self.open_account(a)
         for d in self.c["devices"]:
             self.boot(d)
-        self.tasks = [asyncio.create_task(self.tune_in()), *(asyncio.create_task(self.forever(f, s)) for f, s in ((self.automate, 2), (self.record, 60), (self.tick, 5)))]
+        self.tasks = [asyncio.create_task(services.deliver(self)), asyncio.create_task(self.tune_in()), *(asyncio.create_task(self.forever(f, s)) for f, s in ((self.automate, 2), (self.record, 60), (self.tick, 5)))]
 
     async def tune_in(self) -> None:
         """Im Hintergrund: Ohne Bluetooth-Dienst hängt die Suche bis zu 25 Sekunden, die Seite soll trotzdem sofort da sein."""
@@ -89,6 +92,11 @@ class Hub:
     def event(self, kind: str, msg: str) -> None:
         log.info(msg)
         self.store.event(kind, msg)
+        if kind == "alarm" and self.c.get("discord"):
+            if self.alerts.full():
+                self.store.event("error", "Discord-Warteschlange voll. Alarm nur lokal gespeichert.")
+            else:
+                self.alerts.put_nowait((self.alert_generation, msg))
         self.changed()
 
     # ── Sicht ──────────────────────────────────────────────────
@@ -132,7 +140,7 @@ class Hub:
             for k, o in v["outputs"].items():
                 o["name"], o["busy"] = conf["names"].get(k) or o["name"], f"{conf['id']}/{k}" in self.working
             devices.append({**v, **{k: conf[k] for k in ("id", "name", "model", "driver", "writes")}})
-        return {"version": __version__, "setup": self.c["setup"], "radio": self.radio.status(), "accounts": self.account_views(), "devices": devices, "nearby": self.nearby() if self.radio.mode != "off" else [],
+        return {"version": __version__, "discord": bool(self.c.get("discord")), "backups": self.store.backups(), "setup": self.c["setup"], "radio": self.radio.status(), "accounts": self.account_views(), "devices": devices, "nearby": self.nearby() if self.radio.mode != "off" else [],
                 "rules": self.c["rules"], "armed": self.c["armed"], "engine": self.engine.status, "events": self.store.events(), "metrics": METRICS, "now": int(time.time() * 1000)}
 
     # ── Dauerläufer ────────────────────────────────────────────
@@ -198,6 +206,48 @@ class Hub:
         if not c:
             raise ValueError("Dieses Gerät gibt es nicht")
         return c
+
+    async def do_backup(self, m):
+        self.store.backup()
+
+    async def do_restore(self, m):
+        if self.c["armed"]:
+            raise ValueError("Vor dem Wiederherstellen bitte die Regeln auf Probelauf stellen.")
+        name = m.get("file")
+        if name not in self.store.backups():
+            raise ValueError("Sicherung fehlt")
+        try:
+            data = json.loads((self.store.folder / name).read_text("utf-8"))
+            if set(data["devices"]) != set(self.devices):
+                raise ValueError("Die Sicherung gehört zu einer anderen Geräteauswahl.")
+            outputs = {f"{i}/{k}": o for i, d in self.devices.items() for k, o in d.outputs.items()}
+            sensors = {f"{i}/{k}" for i, d in self.devices.items() for k in d.sensors}
+            rules = [parse_rule(r, outputs, sensors) for r in data["rules"]]
+            names = {i: (text(d["name"], "Name"), {k: text(v, "Name") for k, v in d["names"].items()})
+                     for i, d in data["devices"].items()}
+        except (OSError, KeyError, TypeError, AttributeError, json.JSONDecodeError):
+            raise ValueError("Sicherung ist nicht lesbar.") from None
+        for d in self.c["devices"]:
+            d["name"], d["names"] = names[d["id"]]
+        self.c["rules"] = rules
+        self.rules_changed()
+        self.event("setup", "Regeln und Namen wiederhergestellt. Probelauf bleibt aktiv.")
+
+    async def do_discord(self, m):
+        url = str(m.get("url", "")).strip()
+        if url:
+            if not services.HOOK.fullmatch(url):
+                raise ValueError("Bitte eine gültige Discord-Webhook-URL eingeben")
+            self.c["discord"] = url
+        elif m.get("remove") is True:
+            self.c.pop("discord", None)
+        else:
+            raise ValueError("Webhook fehlt")
+        self.alert_generation += 1
+        self.store.save()
+
+    async def do_update(self, m):
+        return await services.update()
 
     async def do_set(self, m):
         await self.switch(str(m.get("target")), m.get("value"), "von Hand", m.get("force") is True)
@@ -292,6 +342,8 @@ class Hub:
             account.controllers = trial.controllers         # sofort zeigen, die erste eigene Abfrage läuft schon
             if brand == "vivosun":
                 account.listed = trial.listed
+                account.client.calls = trial.client.calls
+                account.client.last_http = trial.client.last_http
             for d in self.c["devices"]:
                 if d.get("account") == conf["id"]:
                     await self.devices.pop(d["id"]).stop()

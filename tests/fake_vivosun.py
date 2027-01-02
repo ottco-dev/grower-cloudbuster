@@ -25,7 +25,7 @@ def unpack(req, raw: bytes) -> dict:
 class Fake:
     def __init__(self):
         self.logins = self.connects = self.lists = 0
-        self.limited = self.down = self.expired = self.deaf = self.kick = self.rest_only = False
+        self.reject = self.limited = self.down = self.expired = self.deaf = self.kick = self.rest_only = False
         self.desired, self.asked, self.sockets, self.life = [], [], [], 3600
         self.shadow = {
             HUB: {"light": {"mode": 0, "lv": 70, "manu": {"lv": 70, "spec": 40}, "inPlan": 0}, "cFan": {"mode": 1, "lv": 60, "manu": {"lv": 60}, "osc": 1},
@@ -102,7 +102,7 @@ class Fake:
                     self.sockets.append(ws)
                     await ws.send_bytes(packet(0x20, b"\x00\x00"))
                 elif kind == 0x82:
-                    answer = packet(0x90, body[:2] + b"\x01\x01\x01\x01")
+                    answer = packet(0x90, body[:2] + bytes([128 if self.reject else 1, 1, 1, 1]))
                     await ws.send_bytes(answer[:3])             # Pakete dürfen zerstückelt ankommen
                     await ws.send_bytes(answer[3:])
                 elif kind == 0xC0:

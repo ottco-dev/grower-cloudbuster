@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "grower-cloudbuster"
-version = "0.1.0"
+version = "0.2.0"
 description = "Grow-Geräte verschiedener Hersteller ohne Cloud steuern, per Bluetooth am PC oder über einen ESP32"
 readme = "README.md"
 requires-python = ">=3.12"

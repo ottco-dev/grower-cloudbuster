@@ -7,7 +7,15 @@ Steuert Grow-Geräte verschiedener Hersteller in einer Oberfläche. Per Bluetoot
 - **Regeln über Marken hinweg:** Uhrzeit, Messwert, Intervall, anderer Ausgang. Mit Probelauf, Höchstlaufzeit und Rampe fürs Licht
 - **Verlauf** aller Messwerte, 120 Tage
 
-Stand 0.1.0, früher Test. Regeln laufen nur, solange das Programm läuft.
+Stand 0.2.0, früher Test. Regeln laufen nur, solange das Programm läuft.
+
+## Diagnose und Wartung ab 0.2.0
+
+- Unter **Diagnose** stehen Geräte- und Bluetooth-Status sowie bei Vivosun die MQTT-Verbindung, letzte HTTP-Anfrage und verbleibende Sperrzeit. Der Zähler umfasst die letzten 60 Minuten seit Programmstart oder erneuter Einrichtung einschließlich AWS. Der JSON-Bericht spart Gerätenamen, Adressen, freie Fehlertexte, Sensorwerte und Anmeldedaten aus.
+- **Auf GitHub prüfen** liest auf Klick die Versionsnummer aus dem Hauptbranch. Es werden keine Updates installiert.
+- Unter **Einstellungen** lassen sich Regeln, Geräte- und Ausgangsnamen sichern. Vor Änderungen daran speichert Cloudbuster automatisch den letzten Stand. Die zehn neuesten Dateien liegen als `settings-<Zeitstempel>.json` im Datenordner. Die Sicherungen enthalten weder Konten noch Verlauf. Zur Wiederherstellung dieselben Geräte verbinden, Messwerte abwarten und Regeln auf Probelauf stellen. Aktuelle Schaltfreigaben bleiben erhalten.
+- **Discord** ist aus, bis du einen Webhook hinterlegst. Der Webhook liegt wie ein Passwort unverschlüsselt in der lokalen Konfiguration. Aktive Alarmregeln senden ihren Namen beim Übergang in den Alarmzustand, auch im Probelauf. Erwähnungen sind gesperrt. Fehlgeschlagene Meldungen stehen im lokalen Protokoll und werden nicht erneut gesendet. Webhook bei Bedarf im Discord-Kanal widerrufen.
+- Updateprüfung, Sicherungsverwaltung und Discord-Konfiguration erfolgen am Host über localhost. Bei einem Pi geht das auch per SSH-Tunnel wie im Abschnitt Tailscale beschrieben.
 
 ## Geräte
 
