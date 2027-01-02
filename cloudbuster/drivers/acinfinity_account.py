@@ -168,6 +168,7 @@ class Client:
 
 class Account:
     """Ein Konto, eine Anmeldung, eine Abfrage für alle Controller darin. Vivosun baut darauf auf."""
+    reset_on_error = True
     title, driver, client_type = "AC Infinity", "acinfinity_account", Client
 
     def __init__(self, conf: dict, changed) -> None:
@@ -227,7 +228,8 @@ class Account:
                 known = isinstance(e, ConnectionError)
                 if not known:
                     log.warning("%s-Konto: %s bei der Abfrage", self.title, type(e).__name__)
-                self.client.token = None
+                if self.reset_on_error or isinstance(e, NeedLogin):
+                    self.client.token = None
                 self.error, wait = str(e) if known else f"{self.title} hat unverständlich geantwortet", pause
                 pause = min(pause * 2, MAX_PAUSE)
             self.changed()

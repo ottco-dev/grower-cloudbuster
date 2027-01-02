@@ -25,7 +25,7 @@ def unpack(req, raw: bytes) -> dict:
 class Fake:
     def __init__(self):
         self.logins = self.connects = self.lists = 0
-        self.down = self.expired = self.deaf = self.kick = self.rest_only = False
+        self.limited = self.down = self.expired = self.deaf = self.kick = self.rest_only = False
         self.desired, self.asked, self.sockets, self.life = [], [], [], 3600
         self.shadow = {
             HUB: {"light": {"mode": 0, "lv": 70, "manu": {"lv": 70, "spec": 40}, "inPlan": 0}, "cFan": {"mode": 1, "lv": 60, "manu": {"lv": 60}, "osc": 1},
@@ -42,6 +42,8 @@ class Fake:
         return f"vivosun-{dict([(HUB, 'VSCTLE42A'), (HUM, 'VSHMDH19'), (PLUG, 'VSCTLA22S')])[i]}-9-{i}", f"vivosun/VS_COMMON/9/{i}"
 
     def answer(self, req, data):
+        if self.limited:
+            return web.Response(status=429, text="limit", headers={"Retry-After": "120"})
         if self.down:
             return web.Response(status=503, text="weg")
         if self.expired or req.headers.get("login-token") != "sitzung-1" or req.headers.get("access-token") != "zugang-1":

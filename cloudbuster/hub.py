@@ -279,6 +279,9 @@ class Hub:
             self.open_account(conf)
             account = self.accounts[conf["id"]]
             account.controllers = trial.controllers         # sofort zeigen, die erste eigene Abfrage läuft schon
+            if brand == "vivosun":
+                account.client.token = trial.client.token
+                account.listed = trial.listed
             for d in self.c["devices"]:
                 if d.get("account") == conf["id"]:
                     await self.devices.pop(d["id"]).stop()

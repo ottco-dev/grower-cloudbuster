@@ -55,8 +55,28 @@ class VivosunTest(Base):
         j = (await self.cmd("add", account=a, address=PLUG))["id"]
         await self.until(lambda: self.view(j)["outputs"].get("outlet1", {}).get("value") == 0)
         self.assertEqual({k: (o["kind"], o["value"], o["mode"], o["name"]) for k, o in self.view(j)["outputs"].items()}, {"outlet1": ("switch", 0, None, "Steckdose 1"), "outlet2": ("switch", 1, "Programm der App", "Steckdose 2"), "usb": ("switch", 1, None, "USB")})
-        self.assertEqual((self.fake.connects, self.fake.logins, self.fake.desired), (1, 2, []))          # Probe beim Eintragen, dann eine Sitzung für alles
+        self.assertEqual((self.fake.connects, self.fake.logins, self.fake.desired), (1, 1, []))
         self.assertNotIn(CAM, json.dumps(self.hub.account_views()))
+
+    async def test_rate_limit(self):
+        with mock.patch.object(vs, "cooldowns", {}):
+            a, _ = await self.ready()
+            account = self.hub.accounts[a]
+            self.fake.limited = True
+            account.wake.set()
+            await self.until(lambda: account.error)
+            self.assertIn("Pause", account.error)
+            self.assertTrue(account.client.token)
+            self.assertGreater(vs.cooldowns[EMAIL] - time.monotonic(), 110)
+            with self.assertRaises(vs.RateLimited):
+                await vs.Client(EMAIL, PASSWORD).login()
+            with self.assertRaises(vs.RateLimited):
+                await account.client.live()
+            self.fake.limited = False
+            vs.cooldowns.clear()
+            account.wake.set()
+            await self.until(lambda: not account.error)
+            self.assertEqual(self.fake.logins, 1)
 
     async def test_write_only_mode_and_level(self):
         _, i = await self.ready()

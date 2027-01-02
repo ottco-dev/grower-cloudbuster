@@ -16,6 +16,7 @@ import secrets
 import string
 import time
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -167,22 +168,56 @@ def signed(host: str, region: str, key: str, secret: str, session: str, now: dat
     return f"/mqtt?{query}&X-Amz-Signature={k.hex()}&X-Amz-Security-Token={quote(session, safe='')}"
 
 
+class RateLimited(ConnectionError):
+    pass
+
+
+# Auch ein erneuter Einrichtungsversuch muss die Pause einhalten.
+cooldowns: dict[str, float] = {}
+
+
+def retry_delay(value: str) -> float:
+    if value.isascii() and value.isdigit() and len(value) <= 10:
+        return max(1, int(value))
+    try:
+        return max(1, parsedate_to_datetime(value).timestamp() - time.time())
+    except (ValueError, TypeError, OverflowError, OSError):
+        return 3600
+
+
 class Client:
     """Eine Sitzung. Fehlertexte sind eigene, damit nie Zugangsdaten hineinrutschen."""
 
     def __init__(self, email: str, password: str) -> None:
         self.email, self.password, self.token, self.web = email, password, None, None
 
+    def check_limit(self, delay: float = 0) -> None:
+        key = self.email.casefold()
+        now = time.monotonic()
+        if delay:
+            cooldowns[key] = max(cooldowns.get(key, 0), now + delay)
+        remaining = cooldowns.get(key, 0) - now
+        if remaining > 0:
+            raise RateLimited(f"Vivosun begrenzt die Anfragen. Pause für ca. {max(1, round(remaining / 60))} Min.")
+        cooldowns.pop(key, None)
+
     async def fetch(self, method: str, url: str, **kw) -> tuple[int, dict]:
+        self.check_limit()
         if not self.web:
             self.web = ClientSession(timeout=ClientTimeout(total=15))
         try:
             async with self.web.request(method, url, allow_redirects=False, **kw) as r:
+                retry = r.headers.get("Retry-After", "")
+                if r.status == 429:
+                    self.check_limit(retry_delay(retry))
                 status, body = r.status, await r.json(content_type=None)
         except (ClientError, TimeoutError, json.JSONDecodeError, UnicodeDecodeError):
             raise ConnectionError("Vivosun ist gerade nicht erreichbar. Läuft das Internet?") from None
         if not isinstance(body, dict):
             raise ConnectionError("Vivosun hat unverständlich geantwortet")
+        message = str(body.get("message", "")).lower()
+        if str(body.get("code")) == "429" or any(w in message for w in ("too many", "rate limit", "too frequent")):
+            self.check_limit(retry_delay(retry))
         return status, body
 
     async def ask(self, path: str, body: dict | None = None, plain: bool = False) -> dict:
@@ -283,6 +318,7 @@ def packets(buffer: bytearray):
 
 
 class Account(base.Account):
+    reset_on_error = False
     title, driver, client_type = "Vivosun", "vivosun_account", Client
 
     def __init__(self, conf: dict, changed) -> None:
@@ -314,7 +350,7 @@ class Account(base.Account):
                     if row := await self.client.row(i, self.controllers[i]["scene"]):
                         self.values.setdefault(i, {}).update(row)
                         self.valued[i] = time.monotonic()
-                except NeedLogin:
+                except (NeedLogin, RateLimited):
                     raise
                 except ConnectionError:                 # manche Geräte führen kein Messprotokoll
                     failed += 1
