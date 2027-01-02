@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 250" width="1060" height="250">
+<title>Grower-Cloudbuster – Digitale Unabhängigkeit für deinen Grow</title>
+<rect width="1060" height="250" rx="24" fill="#091913"/>
+<circle cx="158" cy="125" r="106" fill="none" stroke="#416c52" stroke-width="2" stroke-dasharray="3 9"/>
+<g transform="translate(46 55) scale(1.4)"><defs><g id="wing">
+<path fill="#f3fff9" d="M47 29C36 15 13 22 13 40C-5 44-2 69 15 69H40L24 59H46L28 47H51L36 36Z"/>
+<path stroke="#bafa78" stroke-width="4" stroke-linecap="round" d="M42 77H23m19 8H33M50 18l-9-6"/>
+</g></defs>
+<use href="#wing"/><use href="#wing" transform="translate(160) scale(-1 1)"/>
+<g fill="none" stroke="#bafa78" stroke-width="6" stroke-linecap="round"><path d="M58 14Q80 -4 102 14M66 23Q80 12 94 23M77 31Q80 29 83 31"/></g>
+<path stroke="#f3fff9" stroke-width="5" d="M48 51H112M48 62H112M48 73H112M48 84H112"/>
+<rect x="55" y="39" width="50" height="57" rx="7" fill="#bafa78"/>
+<path d="M63 53V46H70V53H77V46H84V53H91V46H97" stroke="#10261d" fill="none" stroke-width="3.5"/>
+<rect x="61" y="58" width="38" height="32" rx="4" fill="#10261d"/>
+<path fill="#bafa78" d="M66 64H78V84H66V80H74V76H68V72H74V68H66ZM82 64H94V76H86V80H94V84H82V72H90V68H82Z"/>
+</g>
+<g font-family="Arial, Helvetica, sans-serif"><text x="306" y="130" font-size="66" font-weight="bold" letter-spacing="-2" fill="#f3fff9">Grower-<tspan fill="#bafa78">Cloudbuster</tspan></text>
+<text x="309" y="181" font-size="29" fill="#bbcec3">Digitale Unabhängigkeit für deinen Grow</text></g></svg>

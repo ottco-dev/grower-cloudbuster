@@ -1,13 +1,47 @@
-# Grower-Cloudbuster
+![Grower-Cloudbuster – Digitale Unabhängigkeit für deinen Grow](docs/cloudbuster-banner.svg)
 
-Steuert Grow-Geräte verschiedener Hersteller in einer Oberfläche. Per Bluetooth oder im Heimnetz, zu Hause, ohne Konto und ohne Cloud. Für AC-Infinity-Controller mit WLAN und den Vivosun GrowHub gibt es zusätzlich den freiwilligen Weg über das eigene Konto.
+<p align="center">
+  <a href="#start">Installation</a> ·
+  <a href="#geräte">Geräte</a> ·
+  <a href="#grow-gateway">Board-Pläne</a> ·
+  <a href="#sicherheit">Sicherheit</a> ·
+  <a href="#gerätewunsch">Gerät vorschlagen</a>
+</p>
 
-- **Einrichtungs-Assistent** im Browser: Weg wählen, Geräte finden, Schalten freigeben
-- **Bluetooth:** Bluetooth am PC, ein Raspberry Pi am Zelt, auf dem alles läuft, oder ein ESP32, der Bluetooth über WLAN oder LAN weiterreicht. Für den WT32-ETH01 gibt es ein separates Profil
-- **Regeln über Marken hinweg:** Uhrzeit, Messwert, Intervall, anderer Ausgang. Mit Probelauf, Höchstlaufzeit und Rampe fürs Licht
-- **Verlauf** aller Messwerte, 120 Tage
+## Dein Grow gehört dir
 
-Stand 0.2.0, früher Test. Regeln laufen nur, solange das Programm läuft.
+Was passiert mit deinem Licht und deiner Lüftung, wenn der Hersteller seine Cloud abschaltet? Mit **Grower-Cloudbuster** wollen wir dir die Kontrolle über deine Geräte erhalten. Du verbindest kompatible Geräte verschiedener Marken per Bluetooth oder Heimnetz und steuerst sie gemeinsam im Browser. Für diese lokalen Verbindungen brauchst du weder Internet noch ein Herstellerkonto.
+
+Der Einrichtungsassistent hilft dir, Geräte zu finden und das Schalten freizugeben. Regeln können auf Uhrzeiten, Intervalle, Messwerte und andere Ausgänge reagieren. Du kannst eine Höchstlaufzeit festlegen und das Licht stufenweise hochfahren.
+
+**Beispiel für eine Regel**
+
+Meldet ein Govee-Sensor zu hohe Luftfeuchtigkeit, kann eine Regel über ein Shelly-Relais den Lüfter einschalten. Im Probelauf siehst du zuerst, wann die Regel auslösen würde. Im lokalen Verlauf kannst du die Messwerte der letzten 120 Tage vergleichen.
+
+> [!IMPORTANT]
+> **Version 0.2.0 ist in der frühen Testphase.** Regeln laufen nur, solange Cloudbuster läuft. Viele Geräte wurden bislang simuliert. Den genauen Teststand findest du in der [Geräteliste](#geräte).
+
+Für einige AC-Infinity-Controller mit WLAN und den Vivosun GrowHub gibt es zusätzlich einen Weg über das eigene Herstellerkonto. [Diese Verbindungen](#konto-bei-ac-infinity-oder-vivosun) sind von der jeweiligen Cloud abhängig.
+
+## Grow-Gateway
+
+Unser Ziel ist ein kleines Board direkt am Zelt. Heute läuft die Steuerung auf einem Rechner oder Raspberry Pi. So wollen wir Schritt für Schritt zum eigenständigen Gateway kommen.
+
+| Schritt | Was wir vorhaben | Stand |
+| --- | --- | --- |
+| Funkreichweite prüfen | Mit einem Pi Zero W am geplanten Standort die Messwerte eines Bluetooth-Thermometers empfangen. | Erster Praxistest geplant |
+| Bluetooth über LAN | Ein ESP32 reicht die Funkverbindung per Netzwerkkabel an Cloudbuster weiter. Der Rechner führt die Regeln aus. | LAN-Profil für den WT32-ETH01 validiert, Hardwaretest offen |
+| Eigenständiges Board | Treiber, Zeitpläne, Weboberfläche und MQTT direkt auf dem ESP32 ausführen. | Geplant, Firmware noch nicht entwickelt |
+
+Für die einfache Variante ist der **WT32-ETH01** ohne Display vorgesehen. Beim **Waveshare ESP32-S3-ETH** planen wir ein Display für Status und QR-Code zur Einrichtung per Handy. Der Gehäuseentwurf für diese Variante ist noch nicht gedruckt oder montiert.
+
+[3D-Bauplan](docs/Grow-Gateway-Bauplan.html) · [LAN-Profil](cloudbuster/web/profiles/grow-wt32.yaml) · [ESP32 einrichten](#esp32)
+
+Für die interaktive Ansicht den HTML-Bauplan herunterladen und im Browser öffnen.
+
+## Gerätewunsch
+
+[Schlage ein Gerät auf GitHub vor](https://github.com/ottco-dev/grower-cloudbuster/issues/new?title=Ger%C3%A4tewunsch%3A%20). Nenne Hersteller, genaue Modellbezeichnung und die Funktion, die du lokal nutzen möchtest. Falls bekannt, ergänze die Verbindungsart und ob du beim Testen helfen kannst. Lass Zugangsdaten, Geräteschlüssel und Seriennummern weg.
 
 ## Diagnose und Wartung ab 0.2.0
 
