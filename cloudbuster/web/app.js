@@ -51,12 +51,19 @@ async function switchTo(d, key, o, value) {
   draw(true);
 }
 function output(d, [key, o]) {
-  const lock = !d.writes || o.value === null || o.busy, id = "o-" + d.id + key;
+  const strip = d.driver === "ggs", unavailable = !d.writes || o.value === null || o.busy;
+  const lock = unavailable || (strip && !!o.mode), id = "o-" + d.id + key;
   const state = o.busy ? "schaltet …" : o.value === null ? "–" : o.kind === "switch" ? (o.value ? "an" : "aus") : o.max === 100 ? o.value + " %" : `${o.value} von ${o.max}`;
   const val = h("span", {}, state);
+  const takeover = async () => {
+    const question = o.saved ? "Gespeicherte Automatik an die Leiste zurückgeben? Der Zeitplan kann sofort schalten."
+      : "Automatik der Leiste sichern und den aktuellen Zustand beibehalten? Danach können aktive Cloudbuster-Regeln schalten.";
+    if (confirm(d.name + " · " + o.name + "\n" + question)) await cmd("takeover", { target: d.id + "/" + key, back: !!o.saved });
+  };
   return h("div", { class: "out" }, h("span", { class: "name" }, o.name, " ", o.mode && tag(o.mode, "warn")), val,
     o.kind === "switch" ? h("button", { id, type: "button", role: "switch", class: "switch", "aria-checked": o.value === null ? "mixed" : String(!!o.value), "aria-label": o.name, disabled: lock, onclick: () => switchTo(d, key, o, o.value ? 0 : 1) })
-      : h("input", { id, type: "range", min: 0, max: o.max, value: o.value ?? 0, disabled: lock, "aria-label": o.name, oninput: (e) => (val.textContent = e.target.value + (o.max === 100 ? " %" : " von " + o.max)), onchange: (e) => { e.target.blur(); switchTo(d, key, o, +e.target.value); } }));
+      : h("input", { id, type: "range", min: 0, max: o.max, value: o.value ?? 0, disabled: lock, "aria-label": o.name, oninput: (e) => (val.textContent = e.target.value + (o.max === 100 ? " %" : " von " + o.max)), onchange: (e) => { e.target.blur(); switchTo(d, key, o, +e.target.value); } }),
+    strip && (o.mode || o.saved) && btn(o.saved ? "An Leiste zurückgeben" : "Übernehmen", takeover, { disabled: unavailable, "aria-label": o.name + (o.saved ? " an Leiste zurückgeben" : " übernehmen") }));
 }
 function deviceCard(d) {
   const outs = Object.entries(d.outputs);

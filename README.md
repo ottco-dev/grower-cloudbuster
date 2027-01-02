@@ -24,7 +24,7 @@ Stand 0.2.0, früher Test. Regeln laufen nur, solange das Programm läuft.
 | Shelly | Gen1-Relais und RPC-Switch | Schalten, Leistung in Watt sofern verfügbar | simuliert |
 | Tasmota | POWER und nummerierte POWER-Kanäle | Schalten, Leistung, Temperatur in °C und Feuchte je nach Sensor | simuliert |
 | Govee | H5075 und H5072 mit passendem BLE-Telegramm | Temperatur, Feuchte, VPD, Batterie | Beispieltelegramme |
-| Spider Farmer | GGS Leisten AC5, AC10 | Dosen, Lichtkanäle, Fühler | Protokoll an einer AC10 (Firmware 3.14) bestätigt: Lesen. Schalten in Prüfung. Braucht `keys.json`, siehe unten |
+| Spider Farmer | GGS Leisten AC5, AC10 | Dosen, Lichtkanäle, Fühler | AC10-Projekt: Lesen und Übernahme von Steckdose 1 am Gerät bestätigt. Cloudbuster mit Testleiste geprüft. Braucht `keys.json`, siehe unten |
 | Mars Hydro | Dimmer MH-DIMBOX | Licht 0 bis 100 % | Protokoll am Gerät bestätigt: Lesen und Dimmen |
 | AC Infinity | Controller, die [ac-infinity-ble](https://github.com/hunterjm/ac-infinity-ble) kennt (67, 69, 69 Pro, 69 Pro+, AI+ und weitere) | Ports 0 bis 10, Klima | nur mit nachgebauten Daten getestet |
 | AC Infinity | 69 Pro, 69 Pro+, AI+, Outlet AI über das eigene Konto | Ports 0 bis 10 oder an/aus, Klima, Zusatzfühler | nur mit nachgebautem Server getestet. Läuft über die Cloud des Herstellers |
@@ -58,6 +58,14 @@ sh pi/install.sh
 ```
 
 Am Ende stehen Adresse und Zugangscode da. Ausführlich in [docs/raspberry-pi.md](docs/raspberry-pi.md).
+
+## Automatik der AC10 übernehmen und zurückgeben
+
+Nach der Schaltfreigabe erscheint bei Ausgängen mit aktiver Leistenautomatik **Übernehmen**. Cloudbuster sichert den vollständigen Einstellungsblock dieses Ausgangs in der lokalen config.json und übernimmt den aktuellen Schaltzustand oder die Dimmstufe. Danach sind Handbetrieb und Cloudbuster-Regeln möglich. Eine aktive Leistenautomatik lässt sich nicht durch normales Schalten überschreiben.
+
+**An Leiste zurückgeben** stellt den gespeicherten Block wieder her. Der Zeitplan kann sofort schalten. Cloudbuster prüft die Einstellungen durch erneutes Auslesen. Bei Abweichungen bleibt die Sicherung erhalten. Vor Entfernen der Leiste zuerst alle übernommenen Ausgänge zurückgeben. Die Sicherung ist an das eingerichtete Gerät gebunden und gehört nicht zu den Regelbackups.
+
+Einen separaten Mars-Hydro-Dimmer als eigenes Gerät einrichten und für Lichtregeln dessen Ausgang wählen.
 
 ## Konto bei AC Infinity oder Vivosun
 

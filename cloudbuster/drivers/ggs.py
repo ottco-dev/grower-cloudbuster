@@ -1,6 +1,6 @@
 """Spider Farmer GGS Steckdosenleisten AC5 und AC10.
 
-Geschrieben wird nur eine Dose oder ein Lichtkanal. Zeitpläne, WLAN, Firmware und Konto sind nicht erreichbar.
+Geschrieben wird nur eine Dose oder ein Lichtkanal. Bestehende Automatik wird vor dem Übernehmen gesichert.
 Der Schlüssel des Bluetooth-Kanals wird nicht mitgeliefert. Er gehört in keys.json im Datenordner.
 """
 from __future__ import annotations
@@ -70,7 +70,7 @@ def blocks(data: dict) -> dict:
 
 class Ggs(Driver):
     id, brand, label = "ggs", "Spider Farmer", "GGS Steckdosenleiste"
-    proof = "AC10 mit Firmware 3.14: Lesen am Gerät bestätigt, Schalten noch in Prüfung"
+    proof = "AC10: Lesen und Übernahme von Dose 1 im AC10-Projekt bestätigt. Cloudbuster mit Testleiste geprüft"
 
     def __init__(self, *a) -> None:
         super().__init__(*a)
@@ -78,6 +78,8 @@ class Ggs(Driver):
         self.state, self.modes, self.waiting = {}, {}, {}
         self.send = None
         self.rx = self.last_set = 0.0
+        self.persist = None
+        self.last_id = 0
 
     @classmethod
     def match(cls, name, maker):
@@ -104,23 +106,40 @@ class Ggs(Driver):
         self.rx = time.monotonic()
         self.uid, method = str(m.get("uid") or self.uid), m.get("method")
         waiting = self.waiting.get(str(m.get("msgId"))) or next((w for w in self.waiting.values() if w[0] == method and not m.get("msgId")), None)
-        if waiting and not waiting[1].done():
+        if waiting and (not method or waiting[0] == method) and not waiting[1].done():
             waiting[1].set_result(m)
         if method == "getDevSta" and isinstance(m.get("data"), dict):
             self.state = {k: m["data"][k] for k in ("sensor", "sensors", "outlet", "light", "light2") if m["data"].get(k)}
             if self.state:
                 self.apply()
 
+    @staticmethod
+    def actual(block, light):
+        on = number(block.get("on", block.get("mOnOff")))
+        if on is None:
+            return None
+        if not light or not on:
+            return int(on != 0)
+        level = number(block.get("level", block.get("mLevel")))
+        return int(level) if level is not None and 0 <= level <= 100 else None
+
+    def view(self):
+        view = super().view()
+        for key, output in view["outputs"].items():
+            output["mode"] = "Automatik der Leiste" if self.modes.get(key) else None
+            output["saved"] = key in self.conf.get("ggs_saved", {})
+        return view
+
     def apply(self) -> None:
         self.sensors, out = metrics(self.state), {}
         for key, b in blocks(self.state).items():
             if (mode := number(b.get("modeType"))) is not None:
                 self.modes[key] = int(mode)
-            on, level = number(b.get("on", b.get("mOnOff"))), number(b.get("level", b.get("mLevel")))
-            light = key[0] == "l"
-            if on is None or (light and on and level is None):
+            light = key in LIGHTS
+            value = self.actual(b, light)
+            if value is None:
                 continue
-            out[key] = {"kind": "dimmer" if light else "switch", "max": 100 if light else 1, "value": (int(level) if on else 0) if light else int(on != 0),
+            out[key] = {"kind": "dimmer" if light else "switch", "max": 100 if light else 1, "value": value,
                         "mode": "Automatik der Leiste" if self.modes.get(key) else None, "name": ("Licht " if light else "Steckdose ") + str(int(key[1:]) + 1)}
         self.outputs = out
         self.fresh()
@@ -129,7 +148,8 @@ class Ggs(Driver):
     async def ask(self, method: str, params: dict | None = None, limit: float = 12) -> dict:
         if not self.send:
             raise ConnectionError("Keine Verbindung zur Leiste")
-        msg_id = str(max(int(time.time() * 1000), int(max(self.waiting, default="0")) + 1))
+        self.last_id = max(int(time.time() * 1000), self.last_id + 1)
+        msg_id = str(self.last_id)
         answer = asyncio.get_running_loop().create_future()
         self.waiting[msg_id] = (method, answer)
         try:
@@ -178,30 +198,81 @@ class Ggs(Driver):
         self.modes[key] = 0
         return {}
 
+    async def write_block(self, key, block):
+        block = copy.deepcopy(block)
+        for k in ("on", "level"):
+            block.pop(k, None)
+        path = ["device", LIGHTS[key]] if key in LIGHTS else ["outlet", f"O{int(key[1:]) + 1}"]
+        await asyncio.sleep(max(0.0, 1 - (time.monotonic() - self.last_set)))
+        if not self.conf.get("writes"):
+            raise PermissionError("Schalten ist nicht freigegeben")
+        self.last_set = time.monotonic()
+        await self.ask("setConfigField", {"keyPath": path, path[1]: block})
+
+    async def current(self, key):
+        data = await self.ask("getDevSta", limit=4)
+        return self.actual(blocks(data).get(key, {}), key in LIGHTS)
+
+    async def manual_block(self, key, block, value):
+        block.update(modeType=0, mOnOff=int(value > 0))
+        if key in LIGHTS and value:
+            block["mLevel"] = value
+        await self.write_block(key, block)
+        for _ in range(6):
+            await asyncio.sleep(0.7)
+            with contextlib.suppress(ConnectionError):
+                if await self.current(key) == value:
+                    return
+        raise ConnectionError("Schaltung nicht bestätigt, bitte am Gerät nachsehen")
+
     async def set(self, key, value, force=False):
         if key not in self.outputs or not 0 <= value <= self.outputs[key]["max"]:
             raise ValueError("Diesen Ausgang oder Wert gibt es nicht")
         async with self.busy:
             block = await self.read_block(key)
-            if self.modes.get(key) and not force:
-                raise PermissionError("Läuft gerade nach einem Zeitplan der Leiste")
-            block.update(modeType=0, mOnOff=int(value > 0))
-            if key[0] == "l" and value:
-                block["mLevel"] = value
-            for k in ("on", "level"):
-                block.pop(k, None)
-            path = ["outlet", f"O{int(key[1:]) + 1}"] if key[0] == "o" else ["device", LIGHTS[key]]
-            await asyncio.sleep(max(0.0, 1 - (time.monotonic() - self.last_set)))
-            self.last_set = time.monotonic()
-            await self.ask("setConfigField", {"keyPath": path, path[1]: block})
-            self.modes[key] = 0
-            for _ in range(6):
-                await asyncio.sleep(0.7)
+            if self.modes.get(key):
+                raise PermissionError("Automatik der Leiste aktiv. Erst übernehmen.")
+            await self.manual_block(key, block, value)
+
+    async def takeover(self, key, back):
+        if not self.conf.get("writes") or not self.persist:
+            raise PermissionError("Schalten ist nicht freigegeben")
+        async with self.busy:
+            if key not in self.outputs or not self.alive:
+                raise ConnectionError("Ausgang nicht erreichbar")
+            saved = self.conf.setdefault("ggs_saved", {})
+            block = await self.read_block(key)
+            if back:
+                if key not in saved:
+                    raise PermissionError("Keine gespeicherte Automatik vorhanden")
+                expected = saved[key]
+                if not self.modes.get(key):
+                    await self.write_block(key, expected)
+                # Auch nach einem Verbindungsabbruch niemals eine neue Automatik überschreiben.
+                restored = await self.read_block(key)
+                if not self.modes.get(key) or any(restored.get(k) != v for k, v in expected.items() if k not in ("on", "level")):
+                    raise ConnectionError("Automatik weicht von der Sicherung ab. Sicherung bleibt erhalten.")
+                del saved[key]
+                self.persist()
                 with contextlib.suppress(ConnectionError):
-                    await self.ask("getDevSta", limit=4)
-                    if self.outputs.get(key, {}).get("value") == value:
-                        return
-            raise ConnectionError("Schaltung nicht bestätigt, bitte am Gerät nachsehen")
+                    await self.current(key)
+            else:
+                if key in saved:
+                    raise PermissionError("Es gibt bereits eine Sicherung. Erst an die Leiste zurückgeben.")
+                if not self.modes.get(key):
+                    raise PermissionError("Läuft schon im Handbetrieb")
+                value = await self.current(key)
+                if value is None:
+                    raise ConnectionError("Zustand unbekannt, Übernahme abgebrochen")
+                if not number(block.get("modeType")):
+                    raise ConnectionError("Einstellungen der Automatik nicht lesbar")
+                saved[key] = copy.deepcopy(block)
+                self.persist()
+                await self.manual_block(key, block, value)
+                changed = await self.read_block(key)
+                if number(changed.get("modeType")) != 0:
+                    raise ConnectionError("Handbetrieb nicht bestätigt. Sicherung bleibt erhalten.")
+            self.changed()
 
     async def session(self) -> None:
         await self.radio.free("SF-GGS")
@@ -235,13 +306,15 @@ class Ggs(Driver):
                         raise ConnectionError("Verbunden, aber die Leiste antwortet nicht")
                     if not answered and now - began > 20:       # ältere Firmware spricht unverschlüsselt
                         version, began = codec.PLAIN if version == codec.AES else codec.AES, now
-                    if not answered or now - self.last >= ASK_EVERY:
+                    if not self.busy.locked() and (not answered or now - self.last >= ASK_EVERY):
                         await send(request("getDevSta", self.mac, self.uid))
                     if answered and now - config > CONFIG_EVERY and not self.busy.locked():
                         config = now
-                        for key in ["o0", *(k for k in LIGHTS if k in self.outputs)]:
-                            with contextlib.suppress(ConnectionError):
-                                await self.read_block(key)
+                        async with self.busy:
+                            for key in ["o0", *(k for k in LIGHTS if k in self.outputs)]:
+                                with contextlib.suppress(ConnectionError):
+                                    await self.read_block(key)
+                            self.changed()
                     with contextlib.suppress(TimeoutError):
                         await asyncio.wait_for(gone.wait(), 5)
             finally:

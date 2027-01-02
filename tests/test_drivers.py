@@ -4,8 +4,12 @@ import contextlib
 import copy
 import json
 import time
+import tempfile
+from pathlib import Path
 import unittest
 
+from cloudbuster.store import Store
+from cloudbuster.hub import Hub
 from cloudbuster.drivers import DRIVERS, recognize
 from cloudbuster.drivers import ggs, ggs_codec
 from cloudbuster.drivers.acinfinity import AcInfinity
@@ -107,6 +111,9 @@ class GgsTest(unittest.IsolatedAsyncioTestCase):
     async def start(self, **kw):
         self.strip = Strip(**kw)
         d = make(ggs.Ggs, Radio(Dev("X"), Adv("SF-GGS-PS10", STRIP_ADV), self.strip), hw=HW.hex().upper())
+        d.conf["writes"] = True
+        self.saved = []
+        d.persist = lambda: self.saved.append(copy.deepcopy(d.conf["ggs_saved"]))
         d.start()
         self.addAsyncCleanup(d.stop)
         await until(lambda: d.alive and d.send)
@@ -124,8 +131,78 @@ class GgsTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.strip.sets, [{"keyPath": ["outlet", "O4"], "O4": {"modeType": 0, "mOnOff": 1, "timePeriod": [{"enabled": 1}]}}])
         with self.assertRaises(PermissionError):
             await d.set("o0", 1)
-        await d.set("o0", 1, force=True)
+        with self.assertRaises(PermissionError):
+            await d.set("o0", 1, force=True)
+        await d.takeover("o0", False)
+        await d.set("o0", 1)
         self.assertEqual(self.strip.sets[-1]["O1"]["timePeriod"], [{"enabled": 1}])
+
+    async def test_restart_after_takeover(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        strip = Strip()
+        radio = Radio(Dev("X"), Adv("SF-GGS-PS10", STRIP_ADV), strip)
+        for back in (False, True):
+            store = Store(folder)
+            self.addCleanup(store.db.close)
+            if not back:
+                store.config["devices"] = [dict(id="ac", name="Test", driver="ggs", hw=HW.hex().upper(),
+                                                address="X", product=1003, model="AC10", writes=True, names={})]
+            hub = Hub(store)
+            hub.radio = radio
+            hub.boot(store.config["devices"][0])
+            d = hub.devices["ac"]
+            try:
+                await until(lambda: d.alive)
+                self.assertEqual(d.view()["outputs"]["o0"]["saved"], back)
+                await hub.command(dict(kind="takeover", target="ac/o0", back=back))
+                if not back:
+                    with self.assertRaises(ValueError):
+                        await hub.do_remove({"id": "ac"})
+            finally:
+                await d.stop()
+        self.assertEqual(strip.outlet["O1"]["modeType"], 1)
+        self.assertFalse(json.loads(store.file.read_text())["devices"][0]["ggs_saved"])
+
+    async def test_takeover_and_return(self):
+        d = await self.start()
+        self.strip.outlet["O1"].update(mOnOff=1, custom={"opaque": 42})
+        original = copy.deepcopy(self.strip.outlet["O1"])
+        await d.takeover("o0", False)
+        self.assertEqual(self.saved[0], {"o0": original})
+        self.assertTrue(d.view()["outputs"]["o0"]["saved"])
+        self.assertNotIn("opaque", json.dumps(d.view()))
+        self.assertEqual(self.strip.sets[0]["O1"]["mOnOff"], 1)
+        await d.set("o0", 0)
+        await d.takeover("o0", True)
+        self.assertEqual(self.strip.outlet["O1"], original)
+        self.assertEqual(self.saved[-1], {})
+        self.assertTrue(d.view()["outputs"]["o0"]["mode"])
+
+    async def test_takeover_denied_and_failed(self):
+        d = await self.start()
+        d.conf["writes"] = False
+        with self.assertRaises(PermissionError):
+            await d.takeover("o0", False)
+        self.assertFalse(self.strip.sets)
+        d.conf["writes"] = True
+        self.strip.deaf = True
+        with self.assertRaises(ConnectionError):
+            await d.takeover("o0", False)
+        self.assertIn("o0", d.conf["ggs_saved"])
+        self.strip.outlet["O1"]["modeType"] = 2
+        with self.assertRaises(ConnectionError):
+            await d.takeover("o0", True)
+        self.assertEqual(len(self.strip.sets), 1)
+        self.assertIn("o0", d.conf["ggs_saved"])
+
+    async def test_light_preserves_level(self):
+        d = await self.start()
+        self.strip.light["light"]["modeType"] = 2
+        await d.takeover("l0", False)
+        self.assertEqual(self.strip.sets[0]["light"]["mLevel"], 40)
+        await d.set("l0", 65)
+        await d.takeover("l0", True)
+        self.assertEqual(self.strip.light["light"]["mLevel"], 40)
 
     async def test_outlet_without_settings(self):
         d = await self.start(bare={"O5"})

@@ -63,6 +63,8 @@ class Hub:
 
     def boot(self, conf: dict) -> None:
         d = DRIVERS[conf["driver"]](self.radio, conf, self.changed, self.event)
+        if conf["driver"] == "ggs":
+            d.persist = self.store.save
         if conf.get("account"):
             d.account = self.accounts.get(conf["account"])
         self.devices[conf["id"]] = d
@@ -249,6 +251,27 @@ class Hub:
     async def do_update(self, m):
         return await services.update()
 
+    async def do_takeover(self, m):
+        target = str(m.get("target"))
+        dev, _, key = target.partition("/")
+        d = self.devices.get(dev)
+        if not d or d.id != "ggs" or key not in d.outputs:
+            raise ValueError("Unbekannter Leistenausgang")
+        if not d.conf["writes"]:
+            raise PermissionError("Schalten ist nicht freigegeben")
+        if target in self.working or d.busy.locked():
+            raise ValueError("Leiste beschäftigt, bitte kurz warten")
+        back = m.get("back") is True
+        self.working[target] = True
+        self.changed()
+        try:
+            await d.takeover(key, back)
+            self.engine.manual(target)
+            self.event("switch", self.label(target) + (" an Leiste zurückgegeben" if back else " übernommen"))
+        finally:
+            self.working.pop(target, None)
+            self.changed()
+
     async def do_set(self, m):
         await self.switch(str(m.get("target")), m.get("value"), "von Hand", m.get("force") is True)
         self.engine.manual(str(m["target"]))
@@ -369,6 +392,8 @@ class Hub:
 
     async def do_remove(self, m):
         c = self.conf(m)
+        if c.get("ggs_saved") or any(t.startswith(c["id"] + "/") for t in self.working):
+            raise ValueError("Erst laufende Schaltungen abschließen und gespeicherte Automatik zurückgeben")
         if used := [r["name"] for r in self.c["rules"] if f"{c['id']}/" in str(r)]:
             raise ValueError("Wird noch benutzt von: " + ", ".join(used))
         await self.devices.pop(c["id"]).stop()
